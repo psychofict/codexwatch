@@ -142,7 +142,7 @@ def menu_text(state: dict) -> dict:
            "desc": "No current reading"}
     if p["provider"]:
         # A provider has no plan windows. The label is what today's usage is worth, over a plain ring.
-        out["label"] = bar._money(p["today_cost"])
+        out["label"] = p["today_money"]
         out["windows"] = [f"On {p['account']}: no plan limits"]
         out["desc"] = f"Live on {p['account']}, no plan limits; today's usage {out['label']}"
     elif p["short"]:
@@ -174,7 +174,9 @@ def menu_text(state: dict) -> dict:
         out["windows"].append(text)
     today = ((state or {}).get("periods") or {}).get("today") or {}
     if today.get("total"):
-        out["today"] = f"Today: {bar._money(today.get('cost'))} API value, {_tok(today.get('total'))} tokens"
+        value = bar._spend(today)
+        out["today"] = (f"Today: API value unpriced, {_tok(today.get('total'))} tokens" if value == "unpriced"
+                        else f"Today: {value} API value, {_tok(today.get('total'))} tokens")
     for a in bar.account_cells(state or {}, now):
         pct = f"{a['pct']:.0f}%" if a["pct"] is not None else "no reading"
         dot = "●" if a["active"] else "○"

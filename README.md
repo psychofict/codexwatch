@@ -72,7 +72,7 @@ The top of the page is your plan: both windows with their reset times, the burn 
 
 ## Share card
 
-`codexwatch card` writes a 1200 × 630 image of your month, and the dashboard's Share card button saves it as SVG or PNG. It leads with what your plan returned. Project names stay off the card unless you pass `--projects`, because a project name can be a client's name.
+`codexwatch card` writes a 1200 × 630 image of your month, and the dashboard's Share card button saves it as SVG or PNG. It leads with what your plan returned, counted from the usage on your ChatGPT login only; usage a provider billed is left out. Project names stay off the card unless you pass `--projects`, because a project name can be a client's name.
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/psychofict/codexwatch/main/assets/card.png" alt="A share card: plan value, totals, top model and a 30-day strip" width="640">
@@ -187,13 +187,13 @@ The plan figures come from the readings in your logs, so they are as fresh as yo
 
 ## Prices
 
-The bundled list covers the models Codex has used, from gpt-5 and o3 to gpt-6-astra, as of 2026-11-04. `codexwatch prices` lists them with their source. To change one, put it in `prices.json` in the codexwatch folder (`codexwatch prices path`):
+The bundled list covers the models Codex has used, from gpt-5 and o3 to gpt-6.2-astra, as of 2026-12-04. `codexwatch prices` lists them with their source. To change one, put it in `prices.json` in the codexwatch folder (`codexwatch prices path`):
 
 ```json
 {"models": {"gpt-6-astra": {"input": 10.0, "cached": 1.0, "cache_write": 12.5, "output": 50.0}}}
 ```
 
-Prices are USD per million tokens. `codexwatch prices update` downloads LiteLLM's list to fill gaps; your own file still wins, and `codexwatch reprice` re-costs your history after any change.
+Prices are USD per million tokens. `codexwatch prices update` downloads LiteLLM's list to fill gaps; your own file still wins. Your history is re-costed on the next scan whenever a price changes; `codexwatch reprice` does it on demand. A model with no published price reads "unpriced" in every view, never $0.00. For a deployment under another name (an Azure deployment called `gpt-6.2-astra-dz`, say), add a row with the same prices under that name.
 
 ## Privacy
 

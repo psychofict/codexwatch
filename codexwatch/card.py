@@ -50,11 +50,12 @@ def _t(x, y, text, size, color, weight=500, anchor="start", spacing=0.0, upper=F
 
 def data(store, period: str = "30d") -> dict:
     since, until, label = periods.parse(period)
-    f = reports.Filter(since=since, until=until)
+    # The card says what the plan returned, so usage a provider such as Azure billed stays out.
+    f = reports.Filter(since=since, until=until, plan_only=True)
     t = reports.totals(store, f)
     cur = limits.current(store)
     plan = snapshot.plan_info(snapshot.headline(cur)["plan"])
-    days = reports.daily_series(store, 30)
+    days = reports.daily_series(store, 30, reports.Filter(plan_only=True))
     models = reports.group(store, "model", f, limit=3)
     projects = reports.group(store, "project", f, limit=3)
     streak = reports.streaks(store, f)

@@ -26,7 +26,9 @@ import sys
 import time
 from datetime import datetime
 
-COLORS = {"ok": "#ffffff", "warn": "#f6e500", "alert": "#da291c", "none": "#969696"}
+from . import fmt
+
+COLORS ={"ok": "#ffffff", "warn": "#f6e500", "alert": "#da291c", "none": "#969696"}
 EMPTY = "codex –"
 
 
@@ -53,6 +55,11 @@ def _short_label(w: dict | None) -> str:
 def _money(v) -> str:
     v = float(v or 0)
     return f"${v:,.0f}" if v >= 1000 else f"${v:.2f}"
+
+
+def _spend(row) -> str:
+    """A period's dollars: "unpriced" when none of its tokens has a price, a star when only some do."""
+    return fmt.spend(row, _money)
 
 
 def _clock(ts) -> str:
@@ -98,6 +105,9 @@ def parts(state: dict) -> dict:
         "short": short, "long": long_, "short_pct": sp, "long_pct": lp,
         "short_level": lv_s, "long_level": lv_l, "level": worst,
         "today_cost": today.get("cost") or 0.0, "today_tokens": today.get("total") or 0,
+        "today_unpriced_tokens": today.get("unpriced_tokens") or 0,
+        "today_money": _spend(today),
+        "today_has": bool(today.get("cost") or today.get("unpriced_tokens")),
         "has": short is not None or long_ is not None or on_provider,
         "provider": on_provider,
         "plan": None if on_provider else ((state or {}).get("plan") or {}).get("name"),
@@ -149,13 +159,13 @@ def _segments(p: dict) -> list[tuple[str, str]]:
     """(text, level) pieces of the one-line form."""
     segs = []
     if p["provider"]:  # no plan windows: the name and what it cost today
-        return [(p["account"], "ok"), (f"{_money(p['today_cost'])} today", "ok")]
+        return [(p["account"], "ok"), (f"{p['today_money']} today", "ok")]
     if p["short"]:
         segs.append((f"{_short_label(p['short'])} {p['short_pct']:.0f}%", p["short_level"]))
     if p["long"]:
         segs.append((f"{_short_label(p['long'])} {p['long_pct']:.0f}%", p["long_level"]))
-    if p["today_cost"]:
-        segs.append((f"{_money(p['today_cost'])} today", "ok"))
+    if p["today_has"]:
+        segs.append((f"{p['today_money']} today", "ok"))
     return segs
 
 
@@ -235,7 +245,8 @@ def _tooltip(state: dict) -> str:
     per = (state or {}).get("periods") or {}
     for key, name in (("today", "Today"), ("7d", "7 days"), ("month", "This month")):
         if per.get(key):
-            rows.append(f"{name}: {_money(per[key].get('cost'))} API value")
+            value = _spend(per[key])
+            rows.append(f"{name}: API value unpriced" if value == "unpriced" else f"{name}: {value} API value")
     if p["next"]:
         rows.append(f"Most room: {p['next']}")
     return "\n".join(rows)
@@ -303,7 +314,7 @@ def swiftbar(state: dict, sf_symbols: bool = True) -> str:
     per = (state or {}).get("periods") or {}
     for key, name in (("today", "Today"), ("7d", "7 days"), ("month", "This month"), ("all", "All time")):
         if per.get(key) is not None:
-            out.append(f"{name:<11}{_money(per[key].get('cost')):>11} | font=Menlo size=12")
+            out.append(f"{name:<11}{_spend(per[key]):>11} | font=Menlo size=12")
     accts = account_cells(state, now)
     if accts:
         out.append("---")
@@ -346,6 +357,7 @@ def headline_json(state: dict) -> str:
         "live_kind": p["account_kind"],
         "next_account": p["next"],
         "today_cost": p["today_cost"],
+        "today_unpriced_tokens": p["today_unpriced_tokens"],
         "today_tokens": p["today_tokens"],
         "read_at": p["read_at"],
     })

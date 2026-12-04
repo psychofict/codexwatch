@@ -30,6 +30,12 @@ GROUPS = {
 }
 
 
+# A session that ran through Azure, Bedrock or another provider was billed by that provider, not
+# covered by the ChatGPT plan. A response whose session is not on record counts as the plan's.
+PLAN_ONLY = ("COALESCE({a}session_id, '') NOT IN (SELECT session_id FROM sessions "
+             "WHERE provider IS NOT NULL AND provider <> 'openai')")
+
+
 @dataclass
 class Filter:
     since: float | None = None
@@ -40,6 +46,7 @@ class Filter:
     machine: str | None = None
     account: str | None = None
     session: str | None = None
+    plan_only: bool = False  # leave out sessions another provider billed: what a plan returned
     extra: list = field(default_factory=list)
 
     def where(self, alias: str = "") -> tuple[str, list]:
@@ -64,6 +71,8 @@ class Filter:
                 f"{a}response_id IN (SELECT l.response_id FROM limits l JOIN windows w ON w.limit_id=l.limit_id "
                 "AND w.window_minutes=l.window_minutes AND w.resets_at=l.win_reset WHERE w.account LIKE ?)")
             args.append(self.account)
+        if self.plan_only:
+            parts.append(PLAN_ONLY.format(a=a))
         return (" WHERE " + " AND ".join(parts)) if parts else "", args
 
 
@@ -142,6 +151,7 @@ def sessions(store, f: Filter | None = None, limit: int = 20) -> list[dict]:
         f"s.cli_version, s.branch, MAX(u.ts) last, MIN(u.ts) first, "
         f"SUM(u.total) total, SUM(u.input) input, SUM(u.cached) cached, SUM(u.output) output, "
         f"SUM(u.reasoning) reasoning, SUM(u.cost) cost, COUNT(*) requests, "
+        f"SUM(CASE WHEN u.cost IS NULL THEN u.total ELSE 0 END) unpriced, "
         f"GROUP_CONCAT(DISTINCT u.model) models "
         f"FROM usage u LEFT JOIN sessions s ON s.session_id=u.session_id{where} "
         f"GROUP BY u.session_id ORDER BY last DESC LIMIT ?", [*args, limit])
@@ -155,7 +165,8 @@ def sessions(store, f: Filter | None = None, limit: int = 20) -> list[dict]:
             "branch": r["branch"], "cli_version": r["cli_version"],
             "first": r["first"], "last": r["last"], "total": r["total"] or 0, "input": r["input"] or 0,
             "cached": r["cached"] or 0, "output": r["output"] or 0, "reasoning": r["reasoning"] or 0,
-            "cost": r["cost"] or 0.0, "requests": r["requests"], "models": (r["models"] or "").split(","),
+            "cost": r["cost"] or 0.0, "unpriced_tokens": r["unpriced"] or 0,
+            "requests": r["requests"], "models": (r["models"] or "").split(","),
             "turns": extra["turns"] or 0, "busy_ms": extra["ms"] or 0, "compactions": comp["n"] or 0,
         })
     return out

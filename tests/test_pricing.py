@@ -66,6 +66,69 @@ def test_every_bundled_model_has_input_and_output():
         assert row["source"] in BUNDLED["sources"], name
 
 
+# OpenAI's pricing page, Standard tier, read on 2026-12-04, USD per 1M tokens:
+# model: (input, cached input, output, then the same three for prompts over 272K tokens)
+PAGE_2026_12_04 = {
+    "gpt-6.2-astra": (8.0, 0.4, 40.0, 16.0, 0.8, 60.0),
+    "gpt-6.2-sol": (2.0, 0.1, 10.0, 4.0, 0.2, 15.0),
+    "gpt-6.1-terra": (1.0, 0.05, 5.0, 2.0, 0.1, 7.5),
+    "gpt-6-luna": (0.1, 0.01, 0.5, 0.2, 0.02, 0.75),
+    "gpt-5.6-sol": (5.0, 0.5, 30.0, 10.0, 1.0, 45.0),
+}
+
+
+def test_rates_match_the_openai_page_read_on_2026_12_04():
+    c = card()
+    for model, (i, ca, o, li, lca, lo) in PAGE_2026_12_04.items():
+        short = c.cost(model, 200_000, 80_000, 0, 50_000)
+        assert abs(short - (120_000 * i + 80_000 * ca + 50_000 * o) / 1e6) < 1e-9, model
+        long_ = c.cost(model, 300_000, 100_000, 0, 10_000)
+        assert abs(long_ - (200_000 * li + 100_000 * lca + 10_000 * lo) / 1e6) < 1e-9, model
+
+
+def test_models_codex_has_run_since_november_are_priced():
+    # These had no row until 2026-12-04, so every day that used only them showed $0.00.
+    c = card()
+    for model in ("gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-luna", "gpt-5.4-mini", "gpt-5.5"):
+        assert c.cost(model, 1000, 0, 0, 10) is not None, model
+
+
+def test_ultrafast_is_three_times_standard_on_gpt_6_2_and_six_times_before_it():
+    # OpenAI: GPT-6.2 Astra and Sol are 3x Standard through 2027-02-28 and 6x from 2027-03-01.
+    c = card()
+    for model, times in (("gpt-6.2-astra", 3.0), ("gpt-6.2-sol", 3.0), ("gpt-6-astra", 6.0), ("gpt-6.1-sol", 6.0)):
+        std = c.cost(model, 1000, 0, 0, 100)
+        assert abs(c.cost(model, 1000, 0, 0, 100, "ultrafast") - times * std) < 1e-12, model
+
+
+def test_fast_mode_factor_follows_the_page_per_model():
+    c = card()
+    std = c.cost("gpt-5.5", 1000, 0, 0, 100)
+    assert abs(c.cost("gpt-5.5", 1000, 0, 0, 100, "fast") - 2.5 * std) < 1e-12  # the page lists gpt-5.5 at 2.5x
+    # gpt-5.4-nano has no Fast price on the page: Standard stays the floor.
+    assert c.cost("gpt-5.4-nano", 1000, 0, 0, 100, "fast") == c.cost("gpt-5.4-nano", 1000, 0, 0, 100)
+
+
+def test_litellm_long_context_rates_in_the_models_own_row():
+    # LiteLLM's current list keeps them under keys ending _above_272k_tokens in the model's row.
+    doc = {"new-model": {"litellm_provider": "openai", "input_cost_per_token": 8e-6, "output_cost_per_token": 4e-5,
+                         "cache_read_input_token_cost": 4e-7, "cache_creation_input_token_cost": 1e-5,
+                         "input_cost_per_token_above_272k_tokens": 1.6e-5,
+                         "output_cost_per_token_above_272k_tokens": 6e-5,
+                         "cache_read_input_token_cost_above_272k_tokens": 8e-7,
+                         "cache_creation_input_token_cost_above_272k_tokens": 2e-5}}
+    long_ = pricing._from_litellm(doc)["new-model"]["long"]
+    assert [round(long_[k], 6) for k in ("input", "output", "cached", "cache_write")] == [16.0, 60.0, 0.8, 20.0]
+    c = card(litellm=doc)
+    assert abs(c.cost("new-model", 300_000, 0, 0, 10_000) - (300_000 * 16 + 10_000 * 60) / 1e6) < 1e-6
+
+
+def test_fingerprint_follows_the_prices_not_the_reload():
+    assert card().fingerprint() == card().fingerprint()
+    assert card(override={"models": {"gpt-6-sol": {"input": 3}}}).fingerprint() != card().fingerprint()
+    assert card(override={"tiers": {"fast": 3}}).fingerprint() != card().fingerprint()
+
+
 def test_published_plan_prices():
     c = card()
     assert c.plans["pro"]["usd"] == 200 and c.plans["prolite"]["usd"] == 100 and c.plans["plus"]["usd"] == 20

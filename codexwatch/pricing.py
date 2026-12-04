@@ -17,6 +17,7 @@ cached and cache-written tokens, and output_tokens includes reasoning tokens.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -60,6 +61,8 @@ def _from_litellm(doc: dict) -> dict:
             entry["cached"] = float(row["cache_read_input_token_cost"]) * 1e6
         if row.get("cache_creation_input_token_cost") is not None:
             entry["cache_write"] = float(row["cache_creation_input_token_cost"]) * 1e6
+        # Older lists keep the long-context rates in a second entry named `<model>_above_272k_tokens`;
+        # current ones keep them in the model's own row under keys ending `_above_272k_tokens`.
         long_ = doc.get(f"{name}_above_272k_tokens") or doc.get(f"openai/{name}_above_272k_tokens")
         if isinstance(long_, dict) and long_.get("input_cost_per_token") is not None:
             entry["long"] = {
@@ -67,6 +70,14 @@ def _from_litellm(doc: dict) -> dict:
                 "output": float(long_.get("output_cost_per_token") or row["output_cost_per_token"]) * 1e6,
                 "cached": float(long_.get("cache_read_input_token_cost") or 0) * 1e6 or None,
                 "cache_write": float(long_.get("cache_creation_input_token_cost") or 0) * 1e6 or None,
+            }
+        elif row.get("input_cost_per_token_above_272k_tokens") is not None:
+            sfx = "_above_272k_tokens"
+            entry["long"] = {
+                "input": float(row["input_cost_per_token" + sfx]) * 1e6,
+                "output": float(row.get("output_cost_per_token" + sfx) or row["output_cost_per_token"]) * 1e6,
+                "cached": float(row.get("cache_read_input_token_cost" + sfx) or 0) * 1e6 or None,
+                "cache_write": float(row.get("cache_creation_input_token_cost" + sfx) or 0) * 1e6 or None,
             }
         out[name] = entry
     return out
@@ -90,6 +101,20 @@ class RateCard:
                     self.models[name.lower()] = {**self.models.get(name.lower(), {}), **row}
         if override:
             self.tiers.update({k: float(v) for k, v in (override.get("tiers") or {}).items()})
+        self._fingerprint: str | None = None
+
+    def fingerprint(self) -> str:
+        """Changes whenever a price, a tier factor or the unpriced list does.
+
+        The history database keeps the cost it worked out for each response, so it
+        stores this value beside them and redoes them all when it no longer matches.
+        """
+        if self._fingerprint is None:
+            doc = json.dumps({"models": self.models, "tiers": self.tiers, "threshold": self.threshold,
+                              "plan_weight": self.plan_weight, "unpriced": sorted(self.unpriced)},
+                             sort_keys=True, default=str)
+            self._fingerprint = hashlib.sha256(doc.encode("utf-8")).hexdigest()[:16]
+        return self._fingerprint
 
     def lookup(self, model: str | None) -> dict | None:
         """The price row for a model id, trying a date-less and a prefix match."""

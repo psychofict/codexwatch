@@ -47,6 +47,22 @@ def test_overview_numbers_agree_with_daily(demo_env, capsys):
     assert abs(sum(r["cost"] for r in daily["rows"]) - daily["totals"]["cost"]) < 1e-6
 
 
+def test_flags_work_before_the_command_as_well_as_after(demo_env, capsys):
+    # `codexwatch -p 7d models` used to print all-time totals: the command's own copy of the
+    # flag reset the value given before it.
+    cli.main(["models", "--json", "-p", "7d"])
+    after = json.loads(capsys.readouterr().out)
+    cli.main(["--json", "-p", "7d", "models"])
+    before = json.loads(capsys.readouterr().out)
+    assert before == after
+    assert before["period"] != "all time" and before["totals"]["cost"] > 0
+    cli.main(["--json", "models"])
+    everything = json.loads(capsys.readouterr().out)
+    assert everything["totals"]["cost"] > before["totals"]["cost"]
+    cli.main(["--json", "-p", "7d", "models", "-p", "all"])  # a flag after the command wins
+    assert json.loads(capsys.readouterr().out)["totals"]["cost"] == everything["totals"]["cost"]
+
+
 def test_empty_home_does_not_crash(env, capsys):
     assert cli.main([]) == 0
     assert "No plan readings" in capsys.readouterr().out

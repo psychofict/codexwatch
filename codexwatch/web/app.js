@@ -51,6 +51,12 @@
     if (v >= 0.01 || v === 0) return "$" + v.toFixed(2);
     return "$" + v.toFixed(4);
   };
+  // A row's dollars. "unpriced" when no token in it has a price (a bare $0.00 reads as free), a star when only some do.
+  const dollars = (p) => {
+    p = p || {};
+    const un = p.unpriced_tokens || 0;
+    return un && un >= (p.total || 0) ? "unpriced" : money(p.cost || 0) + (un ? "*" : "");
+  };
   const pct = (v, d = 0) => (v === null || v === undefined ? "–" : Number(v).toFixed(d) + "%");
   const int = (v) => Number(v || 0).toLocaleString("en-US");
   function dur(sec) {
@@ -169,11 +175,13 @@
   // What a provider has cost in a period. A provider has no plan windows, so money stands where the gauges would.
   function spend(name, p) {
     p = p || {};
+    const un = p.unpriced_tokens || 0;
+    const value = dollars(p);
     return h("div", { class: "gauge spend rise", "data-level": "ok" },
       h("div", { class: "head" }, h("span", { class: "label" }, name)),
-      h("div", { class: "fig", "aria-label": `${name} ${money(p.cost)}` }, money(p.cost)),
+      h("div", { class: "fig", "aria-label": `${name} ${value}` }, value),
       h("div", { class: "facts" }, h("div", null, h("span", { class: "label" }, "Tokens"), h("b", null, tok(p.total)),
-        h("small", null, `${(p.requests || 0).toLocaleString()} requests`))));
+        h("small", null, `${(p.requests || 0).toLocaleString()} requests` + (un ? ` · ${tok(un)} unpriced` : "")))));
   }
 
   function hero(st) {
@@ -260,7 +268,7 @@
   function totals(st) {
     const p = st.period;
     const cells = [
-      ["API value", money(p.cost), p.unpriced_tokens ? `${tok(p.unpriced_tokens)} tokens unpriced` : `${int(p.sessions)} sessions`, true],
+      ["API value", dollars(p), p.unpriced_tokens ? `${tok(p.unpriced_tokens)} tokens unpriced` : `${int(p.sessions)} sessions`, true],
       ["Tokens", tok(p.total), `${tok(p.input)} in · ${tok(p.output)} out · ${tok(p.reasoning)} reasoning`],
       ["Requests", int(p.requests), p.requests ? `${tok(p.total / p.requests)} tokens each on average` : "no requests"],
       ["Cache hit", p.input ? pct(p.cache_hit * 100, 1) : "–", p.input ? `${tok(p.cached)} of ${tok(p.input)} input tokens from cache` : ""],
@@ -278,7 +286,7 @@
     const days = (period === "all" ? st.daily : st.daily.slice(-30));
     const table = h("div", { class: "sr" }, h("table", null, h("caption", null, "API value and tokens per day"),
       h("thead", null, h("tr", null, h("th", null, "Day"), h("th", null, "API value"), h("th", null, "Tokens"))),
-      h("tbody", null, days.map((d) => h("tr", null, h("td", null, d.key), h("td", null, money(d.cost)), h("td", null, tok(d.total)))))));
+      h("tbody", null, days.map((d) => h("tr", null, h("td", null, d.key), h("td", null, dollars(d)), h("td", null, tok(d.total)))))));
     const wrap = h("div", { class: "chart rise", "aria-hidden": "true" });
     const outer = h("div", null, table, wrap);
     // Drawn at the container's real width so axis text stays at its true size.
@@ -334,8 +342,8 @@
   const tip = $("#tip");
   function tipDay(e, d) {
     tip.replaceChildren(h("span", { class: "k" }, new Date(d.key + "T00:00:00").toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" })),
-      h("b", null, metric === "cost" ? money(d.cost) : tok(d.total)),
-      h("div", null, metric === "cost" ? `${tok(d.total)} tokens` : money(d.cost)),
+      h("b", null, metric === "cost" ? dollars(d) : tok(d.total)),
+      h("div", null, metric === "cost" ? `${tok(d.total)} tokens` : dollars(d)),
       h("div", { class: "k" }, `${int(d.requests)} requests · ${int(d.sessions)} sessions`));
     tip.classList.add("on");
     moveTip(e);
@@ -360,7 +368,7 @@
     return h("div", { class: "rise" }, h("div", { class: "label", style: "margin-bottom:12px" }, title),
       rows.length ? h("ul", { class: "rank" }, rows.map((r) => h("li", null,
         h("span", { class: "nm", title: r.key }, String(r.key)),
-        h("span", { class: "val" }, money(r.cost) + (r.unpriced_tokens ? "*" : "")),
+        h("span", { class: "val" }, dollars(r)),
         h("div", { class: "meta" }, track((r.cost || 0) / total * 100), h("span", null, `${tok(r.total)} tokens · ${pct((r.cost || 0) / total * 100)}`))))) : h("p", { class: "muted" }, `No ${keyName} in this period.`));
   }
   function split(st) {
@@ -405,7 +413,7 @@
         h("span", { class: "sub" }, [r.project, r.branch, r.client].filter(Boolean).join(" · "))),
       h("td", { class: "m", "data-label": "Model" }, (r.models || []).filter(Boolean).join(", ")),
       h("td", { class: "r", "data-label": "Turns" }, int(r.turns)), h("td", { class: "r", "data-label": "Tokens" }, tok(r.total)),
-      h("td", { class: "r", "data-label": "API value" }, money(r.cost)),
+      h("td", { class: "r", "data-label": "API value" }, dollars(r)),
       h("td", { class: "r", "data-label": "Compacted" }, r.compactions ? String(r.compactions) : "–"),
       h("td", { class: "r", "data-label": "Last" }, clock(r.last))));
     return h("section", { class: "band" }, h("div", { class: "wrap" },
@@ -447,8 +455,8 @@
         h("div", { class: "rise" }, h("div", { class: "label", style: "margin-bottom:12px" }, "Tool calls"),
           tools.length ? kv(tools, (r) => [r.name, int(r.calls)]) : h("p", { class: "muted" }, "No tool calls in this period.")),
         h("div", { class: "rise" }, h("div", { class: "label", style: "margin-bottom:12px" }, "How it ran"),
-          kv([...b.client.map((r) => ["Surface: " + r.key, money(r.cost)]), ...b.tier.map((r) => ["Tier: " + (r.key === "priority" ? "fast" : r.key), money(r.cost)]),
-            ...b.agent.map((r) => [r.key === "subagent" ? "Subagents" : "Main sessions", money(r.cost)]),
+          kv([...b.client.map((r) => ["Surface: " + r.key, dollars(r)]), ...b.tier.map((r) => ["Tier: " + (r.key === "priority" ? "fast" : r.key), dollars(r)]),
+            ...b.agent.map((r) => [r.key === "subagent" ? "Subagents" : "Main sessions", dollars(r)]),
             ...lat.map((r) => [`Median turn, ${r.model}`, dur(r.median_s)])], (x) => x)))));
   }
 

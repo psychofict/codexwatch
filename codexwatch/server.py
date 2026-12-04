@@ -48,7 +48,8 @@ def dashboard_state(store, period: str = "30d", scan: bool = True) -> dict:
     fx = limits.forensics(store, "codex", None, limit=10)
     fx["timeline"] = fx["timeline"][-45:]
     st["quota"] = fx
-    last30 = reports.totals(store, reports.Filter(since=periods.parse("30d")[0]))
+    # What the plan returned: usage a provider such as Azure billed is not the plan's.
+    last30 = reports.totals(store, reports.Filter(since=periods.parse("30d")[0], plan_only=True))
     price = st["plan"].get("usd")
     st["plan_value"] = {
         "api_value_30d": last30["cost"],

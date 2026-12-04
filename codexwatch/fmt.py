@@ -116,6 +116,19 @@ def money(v, unpriced: bool = False) -> str:
     return s + ("*" if unpriced else "")
 
 
+def spend(row: dict | None, money_fn=None) -> str:
+    """A report row's dollars, saying so when some of it has no price.
+
+    "unpriced" when no token in the row has a price (a bare $0.00 would read as free),
+    a star when only some do, as the report tables mark it.
+    """
+    row = row or {}
+    unpriced = row.get("unpriced_tokens") or 0
+    if unpriced and unpriced >= (row.get("total") or 0):
+        return "unpriced"
+    return (money_fn or money)(row.get("cost") or 0.0) + ("*" if unpriced else "")
+
+
 def pct(v, digits: int = 0) -> str:
     return "-" if v is None else f"{v:.{digits}f}%"
 

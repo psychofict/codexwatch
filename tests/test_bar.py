@@ -116,6 +116,38 @@ def test_tray_ring_png_is_valid():
         assert _png_size(tray.ring_png(pct, level, 22)) == (22, 22)
 
 
+def provider_state(today):
+    st = state()
+    st["live_kind"], st["live_account"] = "provider", "azure"
+    st["periods"]["today"] = today
+    return st
+
+
+def test_a_provider_day_with_no_priced_token_says_unpriced_not_zero_dollars():
+    st = provider_state({"cost": 0.0, "total": 47_000_000, "unpriced_tokens": 47_000_000})
+    assert bar.line(st) == "azure · unpriced today"
+    t = tray.menu_text(st)
+    assert t["label"] == "unpriced" and t["today"].startswith("Today: API value unpriced")
+    assert bar.parts(st)["today_unpriced_tokens"] == 47_000_000
+    assert json.loads(bar.headline_json(st))["today_unpriced_tokens"] == 47_000_000
+
+
+def test_a_partly_priced_day_is_starred_and_a_priced_one_is_not():
+    assert bar.line(provider_state({"cost": 12.5, "total": 10_000_000, "unpriced_tokens": 1_000_000})) \
+        == "azure · $12.50* today"
+    assert bar.line(provider_state({"cost": 10.39, "total": 6_700_000, "unpriced_tokens": 0})) \
+        == "azure · $10.39 today"
+
+
+def test_the_plan_line_and_menus_also_say_unpriced():
+    st = state(today=0.0)
+    st["periods"]["today"] = {"cost": 0.0, "total": 5_000_000, "unpriced_tokens": 5_000_000}
+    assert bar.line(st) == "5h 98% · wk 15% · unpriced today"
+    assert any(ln.startswith("Today") and "unpriced" in ln and "$0.00" not in ln
+               for ln in bar.swiftbar(st).splitlines())
+    assert "Today: API value unpriced" in bar.render(st, "waybar")[0]
+
+
 def test_tray_menu_text():
     t = tray.menu_text(state())
     assert t["label"] == "98%" and t["level"] == "alert" and t["icon_pct"] == 98.0

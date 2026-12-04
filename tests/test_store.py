@@ -1,10 +1,11 @@
 """The database: counted once, however many times or places a log is read."""
 
+import json
 import os
 import shutil
 import time
 
-from codexwatch import config, limits, reports
+from codexwatch import config, limits, paths, pricing, reports
 from codexwatch.demo import Rollout, usage
 from codexwatch.store import Store
 
@@ -40,6 +41,41 @@ def test_scan_is_incremental_and_idempotent(env):
     third = s.scan()
     assert third["usage"] == 1
     assert reports.totals(s)["requests"] == 4
+
+
+def test_a_price_added_later_prices_the_responses_already_stored(env):
+    session(env, model="gpt-9-test")
+    s = Store()
+    s.scan()
+    assert reports.totals(s)["unpriced_tokens"] == 3 * 101_000
+    with open(paths.prices_override_path(), "w", encoding="utf-8") as f:
+        json.dump({"models": {"gpt-9-test": {"input": 1.0, "output": 2.0}}}, f)
+    s.scan()  # no log changed; the new price still reaches what was stored
+    t = reports.totals(s)
+    assert t["unpriced_tokens"] == 0 and t["cost"] > 0
+
+
+def test_rows_another_copy_left_unpriced_are_priced_on_the_next_scan(env):
+    # An older codexwatch (started from PyPI, say) can add rows it had no price for after a newer
+    # one re-costed the history and recorded the card.
+    session(env, model="gpt-9-test")
+    s = Store()
+    s.scan()
+    with open(paths.prices_override_path(), "w", encoding="utf-8") as f:
+        json.dump({"models": {"gpt-9-test": {"input": 1.0, "output": 2.0}}}, f)
+    s.set_meta("price_card", pricing.load().fingerprint())
+    s.scan()
+    assert reports.totals(s)["unpriced_tokens"] == 0
+
+
+def test_stored_costs_are_left_alone_while_the_prices_are_unchanged(env):
+    session(env)
+    s = Store()
+    s.scan()
+    s.db.execute("UPDATE usage SET cost=123.0")
+    s.db.commit()
+    s.scan()
+    assert s.one("SELECT COUNT(*) n FROM usage WHERE cost=123.0")["n"] == 3
 
 
 def test_fork_copy_and_second_machine_count_once(env, tmp_path):

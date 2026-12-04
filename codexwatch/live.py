@@ -86,7 +86,7 @@ def frame(state: dict, session: dict | None, width: int, interval: float | None 
         lines.append(fmt.bold(title[: max(10, width - 2)]))
         lines.append(fmt.grey(meta[:width]))
         lines.append(f"{fmt.bold(fmt.tokens(session.get('total')))} {fmt.dim('tokens')}   "
-                     f"{fmt.bold(fmt.money(session.get('cost')))} {fmt.dim('api value')}   "
+                     f"{fmt.bold(fmt.spend(session))} {fmt.dim('api value')}   "
                      f"{fmt.bold(str(session.get('turns') or 0))} {fmt.dim('turns')}   "
                      f"{fmt.dim('last response ' + fmt.ago(session.get('last')))}")
     else:
@@ -96,7 +96,7 @@ def frame(state: dict, session: dict | None, width: int, interval: float | None 
     lines.append("")
     lines.append(fmt.label("today"))
     hit = f"{today['cache_hit'] * 100:.0f}% cached" if today.get("input") else "-"
-    lines.append(f"{fmt.bold(fmt.money(today.get('cost')))} {fmt.dim('api value')}   "
+    lines.append(f"{fmt.bold(fmt.spend(today))} {fmt.dim('api value')}   "
                  f"{fmt.bold(fmt.tokens(today.get('total')))} {fmt.dim('tokens')}   "
                  f"{fmt.bold(format(today.get('requests') or 0, ','))} {fmt.dim('requests')}   {fmt.dim(hit)}")
 

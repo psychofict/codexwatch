@@ -32,6 +32,7 @@ CREATE TABLE IF NOT EXISTS usage (
   cost REAL, plan_cost REAL, long_ctx INTEGER, how TEXT);
 CREATE INDEX IF NOT EXISTS usage_ts ON usage(ts);
 CREATE INDEX IF NOT EXISTS usage_session ON usage(session_id);
+CREATE INDEX IF NOT EXISTS usage_unpriced ON usage(model) WHERE cost IS NULL;
 CREATE TABLE IF NOT EXISTS limits (
   ts REAL, session_id TEXT, response_id TEXT, machine TEXT, limit_id TEXT, limit_name TEXT, plan TEXT,
   slot TEXT, window_minutes INTEGER, used_pct REAL, resets_at REAL, reached TEXT, credits TEXT,
@@ -112,6 +113,7 @@ class Store:
         card = pricing.load()
         stats = {"files": 0, "changed": 0, "usage": 0, "limits": 0, "seconds": 0.0}
         t0 = time.time()
+        self._reprice_if_prices_changed(card)
         known = {r["path"]: r for r in self.q("SELECT path,size,mtime,offset,state FROM files")}
         for src in sources:
             machine = src.get("machine") or paths.machine_name()
@@ -262,8 +264,9 @@ class Store:
         except Exception:  # noqa: BLE001 - attribution is a nicety; never fail a scan for it
             pass
 
-    def reprice(self) -> int:
-        card = pricing.load()
+    def reprice(self, card: pricing.RateCard | None = None) -> int:
+        """Work out every stored cost again from the current rate card."""
+        card = card or pricing.load()
         rows = self.q("SELECT response_id, model, input, cached, cache_write, output, tier FROM usage")
         with self.lock:
             for r in rows:
@@ -273,7 +276,22 @@ class Store:
                                 (cost, None if std is None else std * card.plan_factor(r["tier"]),
                                  1 if card.is_long(r["input"]) else 0, r["response_id"]))
             self.db.commit()
+        self.set_meta("price_card", card.fingerprint())
         return len(rows)
+
+    def _reprice_if_prices_changed(self, card: pricing.RateCard) -> None:
+        """A cost is written once, when its response is first read. Without this, a model
+        that had no price then (or a price that has since changed) stays wrong until
+        someone runs `codexwatch reprice`."""
+        if self.meta("price_card") != card.fingerprint():
+            self.reprice(card)
+            return
+        # Another copy of codexwatch on the same history (an older release started from PyPI, say)
+        # can add rows it had no price for after this card was recorded.
+        for r in self.q("SELECT DISTINCT model FROM usage WHERE cost IS NULL"):
+            if card.cost(r["model"], 1, 0, 0, 1) is not None:
+                self.reprice(card)
+                return
 
     def forget_files(self) -> None:
         """Make the next scan re-read every log from the start."""

@@ -7,6 +7,7 @@ import csv
 import json
 import os
 import sys
+from datetime import datetime
 
 from . import __version__, config, fmt, hop, limits, paths, periods, pricing, reports
 from .store import open_store
@@ -56,7 +57,7 @@ def _emit_json(obj) -> None:
 
 
 def _cost_cell(r: dict) -> str:
-    return fmt.money(r.get("cost"), unpriced=bool(r.get("unpriced_tokens")))
+    return fmt.spend(r)
 
 
 def _unpriced_note(t: dict) -> str | None:
@@ -463,11 +464,19 @@ def cmd_doctor(a) -> int:
     print(f"history         {t['requests']:,} responses in {t['sessions']} sessions; scan took {st['seconds']}s")
     if t["unpriced_tokens"]:
         print(f"unpriced        {fmt.tokens(t['unpriced_tokens'])} tokens from {', '.join(t['unpriced_models'])}")
+        print("                not in any dollar figure. Add a price to prices.json (`codexwatch prices path`) "
+              "or run `codexwatch prices update`")
     n = len(hop.accounts())
     print(f"codexhop        {f'installed, {n} account' + ('' if n == 1 else 's') if hop.installed() else 'not installed (optional)'}")
     card = pricing.load()
     print(f"prices          bundled list as of {card.as_of}"
           + ("; LiteLLM list present" if os.path.exists(paths.litellm_prices_path()) else ""))
+    try:
+        age = (datetime.now() - datetime.strptime(card.as_of, "%Y-%m-%d")).days
+    except (TypeError, ValueError):
+        age = 0
+    if age > 45:
+        print(f"                {age} days old: a model released since has no price here")
     return 0 if ok else 1
 
 
@@ -480,23 +489,35 @@ def _lazy(module: str, fn: str):
     return run
 
 
+def _common_flags(unset=False) -> argparse.ArgumentParser:
+    # `unset` is for a command's own copy of a flag the top level also takes: with no default it
+    # leaves what was given before the command alone (`codexwatch -p 7d models`).
+    d = {"default": argparse.SUPPRESS} if unset else {}
+    c = argparse.ArgumentParser(add_help=False)
+    c.add_argument("--json", action="store_true", help="print JSON", **d)
+    c.add_argument("--no-scan", action="store_true", help="use the database as it is; read no new logs", **d)
+    c.add_argument("--no-color", action="store_true", help="plain text", **d)
+    return c
+
+
+def _filter_flags(unset=False) -> argparse.ArgumentParser:
+    d = {"default": argparse.SUPPRESS} if unset else {}
+    f = argparse.ArgumentParser(add_help=False)
+    f.add_argument("-p", "--period", help=f"one of {periods.HELP}", **d)
+    f.add_argument("--since", help="YYYY-MM-DD", **d)
+    f.add_argument("--until", help="YYYY-MM-DD, inclusive", **d)
+    f.add_argument("--project", help="project name; * matches anything", **d)
+    f.add_argument("--model", help="model id; * matches anything", **d)
+    f.add_argument("--client", help="cli, exec, ide, desktop, cloud", **d)
+    f.add_argument("--machine", help="a machine added with `sources add`", **d)
+    f.add_argument("--account", help="a codexhop account", **d)
+    return f
+
+
 def build_parser() -> argparse.ArgumentParser:
-    common = argparse.ArgumentParser(add_help=False)
-    common.add_argument("--json", action="store_true", help="print JSON")
-    common.add_argument("--no-scan", action="store_true", help="use the database as it is; read no new logs")
-    common.add_argument("--no-color", action="store_true", help="plain text")
+    common, filt = _common_flags(unset=True), _filter_flags(unset=True)
 
-    filt = argparse.ArgumentParser(add_help=False)
-    filt.add_argument("-p", "--period", help=f"one of {periods.HELP}")
-    filt.add_argument("--since", help="YYYY-MM-DD")
-    filt.add_argument("--until", help="YYYY-MM-DD, inclusive")
-    filt.add_argument("--project", help="project name; * matches anything")
-    filt.add_argument("--model", help="model id; * matches anything")
-    filt.add_argument("--client", help="cli, exec, ide, desktop, cloud")
-    filt.add_argument("--machine", help="a machine added with `sources add`")
-    filt.add_argument("--account", help="a codexhop account")
-
-    p = argparse.ArgumentParser(prog=PROG, parents=[common, filt],
+    p = argparse.ArgumentParser(prog=PROG, parents=[_common_flags(), _filter_flags()],
                                 description="See where your OpenAI Codex tokens, dollars and plan limits go.")
     p.add_argument("-V", "--version", action="version", version=f"{PROG} {__version__}")
     sub = p.add_subparsers(dest="cmd")
