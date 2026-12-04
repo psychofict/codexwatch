@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.0.3
 
 - The bundled prices are read from OpenAI's pricing page again (as of 2026-12-04). gpt-6.2-astra, gpt-6.2-sol, gpt-6.1-terra, gpt-6-luna and gpt-5.4-mini join the list with their long-context rates, along with gpt-5.5, gpt-5.4, gpt-5.4-pro, gpt-5.4-nano, gpt-5.2-pro, gpt-5-pro, gpt-4.1-mini, gpt-4o, gpt-4o-mini and o3-pro. Fast mode follows the page for each model: gpt-5.5 is 2.5 times Standard, and a model with no Fast price stays at Standard. Ultrafast on GPT-6.2 Astra and Sol is 3 times Standard, the promotional rate OpenAI lists through 2027-02-28, and 6 times from 2027-03-01.
 - gpt-5.6-sol follows the page's current list price, $5 in and $30 out; the earlier $4 and $20 was a promotion. Past gpt-5.6-sol usage is costed at the current price.
