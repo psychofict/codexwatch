@@ -73,7 +73,7 @@ jobs:
       # Trusted publishing: PyPI trusts this repository, this workflow file and the
       # `pypi` environment (set up at pypi.org as a pending publisher for `codexwatch-cli`),
       # so there is no API token to store or leak.
-      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
           skip-existing: true
 
@@ -90,6 +90,9 @@ jobs:
       MCP_PUBLISHER_VERSION: v1.8.1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # the job's token can write, and no later step runs git against the remote
+          persist-credentials: false
       - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
 
       - name: download and verify mcp-publisher
