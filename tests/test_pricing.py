@@ -66,9 +66,10 @@ def test_every_bundled_model_has_input_and_output():
         assert row["source"] in BUNDLED["sources"], name
 
 
-# OpenAI's pricing page, Standard tier, read on 2026-12-04, USD per 1M tokens:
+# OpenAI's pricing page, Standard tier, read on 2026-12-28, USD per 1M tokens:
 # model: (input, cached input, output, then the same three for prompts over 272K tokens)
-PAGE_2026_12_04 = {
+PAGE_2026_12_28 = {
+    "gpt-6.3-astra": (8.0, 0.4, 40.0, 16.0, 0.8, 60.0),
     "gpt-6.2-astra": (8.0, 0.4, 40.0, 16.0, 0.8, 60.0),
     "gpt-6.2-sol": (2.0, 0.1, 10.0, 4.0, 0.2, 15.0),
     "gpt-6.1-terra": (1.0, 0.05, 5.0, 2.0, 0.1, 7.5),
@@ -77,9 +78,9 @@ PAGE_2026_12_04 = {
 }
 
 
-def test_rates_match_the_openai_page_read_on_2026_12_04():
+def test_rates_match_the_openai_page_read_on_2026_12_28():
     c = card()
-    for model, (i, ca, o, li, lca, lo) in PAGE_2026_12_04.items():
+    for model, (i, ca, o, li, lca, lo) in PAGE_2026_12_28.items():
         short = c.cost(model, 200_000, 80_000, 0, 50_000)
         assert abs(short - (120_000 * i + 80_000 * ca + 50_000 * o) / 1e6) < 1e-9, model
         long_ = c.cost(model, 300_000, 100_000, 0, 10_000)
@@ -99,6 +100,17 @@ def test_ultrafast_is_three_times_standard_on_gpt_6_2_and_six_times_before_it():
     for model, times in (("gpt-6.2-astra", 3.0), ("gpt-6.2-sol", 3.0), ("gpt-6-astra", 6.0), ("gpt-6.1-sol", 6.0)):
         std = c.cost(model, 1000, 0, 0, 100)
         assert abs(c.cost(model, 1000, 0, 0, 100, "ultrafast") - times * std) < 1e-12, model
+
+
+def test_plan_limits_are_spent_at_each_models_own_speed_rate():
+    # OpenAI's speed multipliers, "Included usage", read on 2026-12-28.
+    c = card()
+    for model, fast, ultra in (("gpt-6.2-astra", 2.0, 6.0), ("gpt-6.2-sol", 2.0, 6.0),
+                               ("gpt-6.1-sol", 2.5, 8.0), ("gpt-6-astra", 2.5, 8.0)):
+        assert c.plan_factor("priority", model) == c.plan_factor("fast", model) == fast, model
+        assert c.plan_factor("ultrafast", model) == ultra, model
+    assert c.plan_factor("fast", "gpt-6.3-astra") == 2.0
+    assert c.plan_factor(None, "gpt-6.3-astra") == c.plan_factor("default", "gpt-9-mystery") == 1.0
 
 
 def test_fast_mode_factor_follows_the_page_per_model():

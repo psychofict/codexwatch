@@ -102,6 +102,8 @@
   async function load(quiet) {
     try {
       const r = await fetch(`api/state?period=${encodeURIComponent(period)}`, { headers: { "X-Codexwatch-Token": TOKEN } });
+      // The dashboard started again (an upgrade, say) and this page still holds the old token.
+      if (r.status === 403) { location.reload(); return; }
       if (!r.ok) throw new Error((await r.json()).error || r.statusText);
       const text = await r.text();
       if (text === load.last) return;  // nothing new; leave the page and its focus alone
@@ -403,7 +405,7 @@
       h("tbody", null, rows.length ? rows : h("tr", null, h("td", { colspan: 8, class: "muted" }, "No plan windows in the logs yet.")))));
     return h("section", { class: "band" }, h("div", { class: "wrap" },
       h("div", { class: "sechead" }, h("div", null, h("div", { class: "label" }, "Quota forensics"), h("h2", null, "What a percent of your plan costs"),
-        h("p", { class: "lede" }, "Codex logs your plan's reading after every response, so each point a window moves can be set against the tokens that moved it. Fast mode counts at 2.5×, the rate it uses limits."))),
+        h("p", { class: "lede" }, "Codex logs your plan's reading after every response, so each point a window moves can be set against the tokens that moved it. Fast mode counts at the rate it uses limits, 2× or 2.5× depending on the model."))),
       h("div", { class: "quota" }, left, table)));
   }
 

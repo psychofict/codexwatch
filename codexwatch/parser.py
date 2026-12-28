@@ -8,9 +8,15 @@ What this module takes from it, and why each choice was made:
 
 * Tokens come from `token_usage_record` lines, one per model response, keyed by
   the response id. A response is counted once however many files hold a copy
-  of it: a forked or subagent session starts with its parent's history copied
-  in, and Codex repeats `token_count` events, which is how other trackers come
-  to count the same tokens two or more times.
+  of it, and Codex repeats `token_count` events, which is how other trackers
+  come to count the same tokens two or more times.
+* A forked or subagent session can start with its parent's history copied in.
+  The copied lines keep their ids but carry the time of the copy, so they are
+  told apart by the turn they belong to: a turn id is a UUIDv7, which holds the
+  moment the turn began, and a turn older than the session it is read from was
+  copied. A copied response is credited to the session that made it, at the
+  time of its turn, and only if the original has not been read. Copied tool
+  calls, compactions and limit readings are left out.
 * Logs written before `token_usage_record` existed only have `token_count`
   events with running totals. For those the difference between successive
   totals is the usage, and an unchanged total is a repeat, not a request.
@@ -33,6 +39,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import uuid
 from datetime import datetime
 
 HEAD = 240
@@ -43,6 +50,9 @@ _ORDINAL = re.compile(rb'"ordinal":(\d+)')
 _TS = re.compile(rb'"timestamp":"([^"]{10,40})"')
 WANTED_EVENTS = {"token_count", "task_started", "task_complete", "turn_aborted", "thread_settings_applied"}
 TURN_MEMORY = 256
+# Raised when the same log would now be read differently. The store then reads
+# every log that still exists once more (see Store._reread_if_parser_changed).
+VERSION = 2
 
 
 def parse_ts(value) -> float | None:
@@ -67,6 +77,15 @@ def parse_ts(value) -> float | None:
 def _head_ts(head: bytes) -> float | None:
     m = _TS.search(head)
     return parse_ts(m.group(1).decode()) if m else None
+
+
+def v7_time(value) -> float | None:
+    """When a UUIDv7 was made, in seconds since the epoch; None for any other id."""
+    try:
+        u = uuid.UUID(value)
+    except (ValueError, TypeError, AttributeError):
+        return None
+    return (u.int >> 80) / 1000 if u.version == 7 else None
 
 
 def _int(v) -> int:
@@ -127,7 +146,15 @@ def new_state() -> dict:
         "sid": None, "model": None, "effort": None, "tier": None, "cwd": None,
         "turns": {}, "last_rid": None, "has_record": False, "fb_total": None,
         "project": None, "client": None, "subagent": False,
+        "copied": False, "owner": None, "turn_at": None,
     }
+
+
+def _enter_turn(st: dict, tid) -> None:
+    """Note whether the lines from here on were copied from the session this one was forked from."""
+    began, born = v7_time(tid), v7_time(st.get("sid"))
+    st["copied"] = began is not None and born is not None and began < born
+    st["turn_at"] = began
 
 
 class Batch:
@@ -219,7 +246,7 @@ def _line(line: bytes, offset: int, st: dict, out: Batch) -> None:
             names = [fn.group(1).decode()] if fn else []
         else:
             return
-        if names and st.get("sid"):
+        if names and st.get("sid") and not st.get("copied"):
             om = _ORDINAL.search(head)
             ts = _head_ts(head)
             key = om.group(1).decode() if om else str(offset)
@@ -231,7 +258,7 @@ def _line(line: bytes, offset: int, st: dict, out: Batch) -> None:
     if kind == "compacted":
         om = _ORDINAL.search(head)
         ts = _head_ts(head)
-        if st.get("sid"):
+        if st.get("sid") and not st.get("copied"):
             out.compactions.append({"key": f"{st['sid']}:{om.group(1).decode() if om else offset}",
                                     "ts": ts, "session_id": st["sid"]})
         return
@@ -258,6 +285,9 @@ def _line(line: bytes, offset: int, st: dict, out: Batch) -> None:
         st["project"] = project_of(p.get("cwd"), p.get("git"))
         st["client"] = client_of(source, p.get("originator"))
         st["subagent"] = bool(sub)
+        st["owner"] = p.get("forked_from_id")
+        # Until its first turn id says otherwise, a fork is reading its parent's lines.
+        st["copied"] = bool(p.get("forked_from_id")) and v7_time(st["sid"]) is not None
         git = p.get("git") if isinstance(p.get("git"), dict) else {}
         out.session = {
             "session_id": st["sid"],
@@ -285,6 +315,7 @@ def _line(line: bytes, offset: int, st: dict, out: Batch) -> None:
         if p.get("cwd"):
             st["cwd"] = p["cwd"]
         if tid:
+            _enter_turn(st, tid)
             st["turns"][tid] = [model, effort]
         return
 
@@ -297,7 +328,12 @@ def _line(line: bytes, offset: int, st: dict, out: Batch) -> None:
         if not rid:
             rid = f"rec:{p.get('thread_id') or st.get('sid')}:{tid}:{obj.get('ordinal', offset)}"
         st["last_rid"] = rid
-        out.usage.append(_usage_row(rid, ts, st, tid, model, effort, tok, "record"))
+        _enter_turn(st, tid)
+        row = _usage_row(rid, ts, st, tid, model, effort, tok, "record")
+        if st["copied"]:
+            row.update(session_id=p.get("thread_id") or st.get("owner") or st.get("sid"),
+                       ts=st["turn_at"], subagent=0, copied_into=st.get("sid"))
+        out.usage.append(row)
         return
 
     # event_msg
@@ -326,9 +362,11 @@ def _line(line: bytes, offset: int, st: dict, out: Batch) -> None:
                 st["fb_total"] = total
                 rid = f"fb:{obj.get('timestamp')}:{total['total']}"
                 st["last_rid"] = rid
+                if st.get("copied"):
+                    return  # no id to match it to the original by; the total still moves on
                 out.usage.append(_usage_row(rid, ts, st, None, st.get("model"), st.get("effort"), delta, "totals"))
         rl = p.get("rate_limits")
-        if isinstance(rl, dict):
+        if isinstance(rl, dict) and not st.get("copied"):
             out.limits.extend(_limit_rows(rl, ts, st.get("sid"), rid))
         return
 
@@ -336,10 +374,13 @@ def _line(line: bytes, offset: int, st: dict, out: Batch) -> None:
         tid = p.get("turn_id")
         if not tid:
             return
+        _enter_turn(st, tid)
         model = (st["turns"].get(tid) or [st.get("model")])[0]
         out.turns.append({
-            "turn_id": tid, "session_id": st.get("sid"), "model": model,
-            "started": parse_ts(p.get("started_at")) or (ts if event == "task_started" else None),
+            "turn_id": tid, "session_id": (st.get("owner") if st["copied"] else None) or st.get("sid"),
+            "copied": st["copied"], "model": model,
+            "started": parse_ts(p.get("started_at")) or (
+                (st["turn_at"] if st["copied"] else ts) if event == "task_started" else None),
             "completed": parse_ts(p.get("completed_at")) if event != "task_started" else None,
             "duration_ms": _int(p.get("duration_ms")) or None,
             "ttft_ms": _int(p.get("time_to_first_token_ms")) or None,

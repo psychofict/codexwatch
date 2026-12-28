@@ -163,9 +163,11 @@ class RateCard:
         usd = (fresh * r_in + cached * r_cached + cache_write * r_write + output * float(rates["output"])) / 1e6
         return usd * factor
 
-    def plan_factor(self, tier: str | None) -> float:
-        """How many times faster than Standard this tier spends plan limits."""
-        return self.plan_weight.get((tier or "default").lower(), 1.0)
+    def plan_factor(self, tier: str | None, model: str | None = None) -> float:
+        """How many times faster than Standard this tier spends plan limits on this model."""
+        t = (tier or "default").lower()
+        own = (self.lookup(model) or {}).get("plan_tiers") or {}
+        return float(own[t]) if own.get(t) is not None else self.plan_weight.get(t, 1.0)
 
     def is_long(self, input_tokens: int) -> bool:
         return input_tokens > self.threshold

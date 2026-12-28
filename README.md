@@ -187,7 +187,7 @@ The plan figures come from the readings in your logs, so they are as fresh as yo
 
 ## Prices
 
-The bundled list covers the models Codex has used, from gpt-5 and o3 to gpt-6.2-astra, as of 2026-12-04. `codexwatch prices` lists them with their source. To change one, put it in `prices.json` in the codexwatch folder (`codexwatch prices path`):
+The bundled list covers the models Codex has used, from gpt-5 and o3 to gpt-6.3-astra, as of 2026-12-28. `codexwatch prices` lists them with their source. To change one, put it in `prices.json` in the codexwatch folder (`codexwatch prices path`):
 
 ```json
 {"models": {"gpt-6-astra": {"input": 10.0, "cached": 1.0, "cache_write": 12.5, "output": 50.0}}}

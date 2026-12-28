@@ -26,7 +26,7 @@ import sys
 import threading
 import zlib
 
-from . import paths
+from . import paths, upgrade
 
 APP_ID = "codexwatch"
 INSTALL_HINT = ("The tray needs GTK 3 bindings. On Debian or Ubuntu: "
@@ -279,7 +279,11 @@ class Tray:
         from .store import open_store
 
         store = open_store()
+        newer = upgrade.Watch()
         while True:
+            if newer.due():
+                with store.lock:  # not in the middle of a write
+                    upgrade.restart()
             try:
                 st = snapshot.state(store, scan=True)
                 self.GLib.idle_add(self.apply, st)

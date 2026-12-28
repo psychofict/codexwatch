@@ -151,3 +151,17 @@ def test_session_titles_from_the_index(env):
     s = Store()
     s.scan()
     assert reports.sessions(s)[0]["title"] == "Renamed"
+
+
+def test_an_older_price_list_does_not_undo_a_newer_one(env):
+    session(env, n=1)
+    s = Store()
+    s.scan()
+    cost = reports.totals(s)["cost"]
+    old = json.load(open(pricing.DATA, encoding="utf-8"))
+    old["as_of"], old["models"] = "2026-01-01", {}
+    s._reprice_if_prices_changed(pricing.RateCard(old))  # the older version, still running
+    assert reports.totals(s)["cost"] == cost
+    old["as_of"] = "2099-01-01"
+    s._reprice_if_prices_changed(pricing.RateCard(old))
+    assert reports.totals(s)["unpriced_tokens"] == 101_000

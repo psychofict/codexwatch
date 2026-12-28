@@ -11,6 +11,7 @@ neither read your usage nor hop your account.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import secrets
@@ -19,12 +20,14 @@ import threading
 import time
 import webbrowser
 from http import HTTPStatus
+from http.client import HTTPConnection, HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from . import __version__, config, hop, limits, paths, periods, reports, snapshot
+from . import __version__, config, hop, limits, paths, periods, reports, snapshot, upgrade
 from .store import open_store
 
+PORTS = 20  # how many ports from the asked one to try
 WEB = os.path.join(os.path.dirname(__file__), "web")
 # The file types the page is made of, fixed here rather than read from the
 # system: Windows can map .js to text/plain, which nosniff then refuses to run.
@@ -82,6 +85,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("X-Codexwatch-Id", identity())
         script = f"script-src 'self' 'nonce-{nonce}'; " if nonce else ""
         self.send_header("Content-Security-Policy",
                          f"default-src 'self'; {script}img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; "
@@ -163,16 +167,32 @@ class Handler(BaseHTTPRequestHandler):
         return self._json({"error": "not found"}, 404)
 
 
-def running_dashboard(port: int) -> str | None:
-    """The URL of a codexwatch dashboard already serving on this port, if any."""
-    import urllib.request
+def identity() -> str:
+    """This version on this history. Another version, the demo and another person's dashboard
+    on the same computer each have their own."""
+    return hashlib.sha256(f"{__version__}\0{paths.data_dir()}".encode()).hexdigest()[:16]
 
-    url = f"http://127.0.0.1:{port}/"
-    try:
-        with urllib.request.urlopen(urllib.request.Request(url, method="HEAD"), timeout=0.6) as r:
-            return url if (r.headers.get("Server") or "").startswith("codexwatch/") else None
-    except (OSError, ValueError):
-        return None
+
+def running_dashboard(port: int) -> str | None:
+    """The URL of the dashboard this launch would start, if it is already running."""
+    for p in range(port, port + PORTS):
+        c = HTTPConnection("127.0.0.1", p, timeout=0.6)
+        try:
+            c.connect()
+        except OSError:  # refused, or on Windows timed out
+            return None  # a free port: a dashboard would have taken it before any later one
+        try:
+            c.request("HEAD", "/")
+            r = c.getresponse()
+        except (OSError, HTTPException):
+            continue  # something else is there
+        finally:
+            c.close()
+        if r.getheader("X-Codexwatch-Id") == identity():
+            return f"http://127.0.0.1:{p}/"
+        if (r.getheader("Server") or "").startswith("codexwatch/"):
+            print(f"another codexwatch dashboard (a different version or history) is on http://127.0.0.1:{p}/")
+    return None
 
 
 def serve(host: str = "127.0.0.1", port: int = 7878, open_browser: bool = True) -> int:
@@ -186,7 +206,7 @@ def serve(host: str = "127.0.0.1", port: int = 7878, open_browser: bool = True) 
         return 0
     token = secrets.token_urlsafe(24)
     httpd = None
-    for p in range(port, port + 20):
+    for p in range(port, port + PORTS):
         try:
             httpd = ThreadingHTTPServer((host, p), Handler)
             port = p
@@ -204,8 +224,12 @@ def serve(host: str = "127.0.0.1", port: int = 7878, open_browser: bool = True) 
     store.scan()
 
     def rescan():
+        newer = upgrade.Watch()
         while True:
             time.sleep(max(5, float(config.get("refresh_seconds") or 10)))
+            if newer.due():
+                with store.lock:  # not in the middle of a write
+                    upgrade.restart()
             try:
                 store.scan()
             except Exception:  # noqa: BLE001 - keep serving; the next pass retries

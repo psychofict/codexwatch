@@ -114,6 +114,7 @@ class Store:
         stats = {"files": 0, "changed": 0, "usage": 0, "limits": 0, "seconds": 0.0}
         t0 = time.time()
         self._reprice_if_prices_changed(card)
+        reread = self._reread_if_parser_changed()
         known = {r["path"]: r for r in self.q("SELECT path,size,mtime,offset,state FROM files")}
         for src in sources:
             machine = src.get("machine") or paths.machine_name()
@@ -145,6 +146,8 @@ class Store:
                         if progress:
                             progress(stats)
             self._titles(src["path"])
+        if reread:
+            self._window_times()
         self._attribute_accounts()
         stats["seconds"] = round(time.time() - t0, 2)
         self.set_meta("last_scan", time.time())
@@ -168,13 +171,18 @@ class Store:
                 row = dict(u, machine=machine)
                 row["cost"] = card.cost(u["model"], u["input"], u["cached"], u["cache_write"], u["output"], u["tier"])
                 std = card.cost(u["model"], u["input"], u["cached"], u["cache_write"], u["output"], None)
-                row["plan_cost"] = None if std is None else std * card.plan_factor(u["tier"])
+                row["plan_cost"] = None if std is None else std * card.plan_factor(u["tier"], u["model"])
                 row["long_ctx"] = 1 if card.is_long(u["input"]) else 0
-                cur.execute(
-                    f"INSERT INTO usage({','.join(USAGE_COLS)}) VALUES({','.join('?' * len(USAGE_COLS))}) "
-                    "ON CONFLICT(response_id) DO UPDATE SET "
-                    + ",".join(f"{c}=excluded.{c}" for c in USAGE_COLS if c not in ("response_id", "machine")),
-                    [row.get(c) for c in USAGE_COLS])
+                args = [row.get(c) for c in USAGE_COLS]
+                if u.get("copied_into"):
+                    # The original's own log is the better record, so a copy only fills a gap, or
+                    # corrects a row that codexwatch 1.0.3 and earlier credited to the copy.
+                    fix = "session_id=excluded.session_id, ts=excluded.ts WHERE usage.session_id=?"
+                    args.append(u["copied_into"])
+                else:
+                    fix = ",".join(f"{c}=excluded.{c}" for c in USAGE_COLS if c not in ("response_id", "machine"))
+                cur.execute(f"INSERT INTO usage({','.join(USAGE_COLS)}) VALUES({','.join('?' * len(USAGE_COLS))}) "
+                            f"ON CONFLICT(response_id) DO UPDATE SET {fix}", args)
             for r in b.limits:
                 anchor = self._anchor(cur, r)
                 cur.execute(
@@ -183,9 +191,10 @@ class Store:
                     (r["ts"], r["session_id"], r["response_id"], machine, r["limit_id"], r["limit_name"], r["plan"],
                      r["slot"], r["window_minutes"], r["used_pct"], r["resets_at"], r["reached"], r["credits"], anchor))
             for t in b.turns:
+                own = "" if t.get("copied") else "session_id=excluded.session_id, "
                 cur.execute(
                     "INSERT INTO turns(turn_id,session_id,model,started,completed,duration_ms,ttft_ms,aborted) "
-                    "VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(turn_id) DO UPDATE SET "
+                    f"VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(turn_id) DO UPDATE SET {own}"
                     "model=COALESCE(excluded.model,model), started=COALESCE(started,excluded.started), "
                     "completed=COALESCE(excluded.completed,completed), "
                     "duration_ms=COALESCE(excluded.duration_ms,duration_ms), ttft_ms=COALESCE(excluded.ttft_ms,ttft_ms), "
@@ -273,10 +282,11 @@ class Store:
                 cost = card.cost(r["model"], r["input"], r["cached"], r["cache_write"], r["output"], r["tier"])
                 std = card.cost(r["model"], r["input"], r["cached"], r["cache_write"], r["output"], None)
                 self.db.execute("UPDATE usage SET cost=?, plan_cost=?, long_ctx=? WHERE response_id=?",
-                                (cost, None if std is None else std * card.plan_factor(r["tier"]),
+                                (cost, None if std is None else std * card.plan_factor(r["tier"], r["model"]),
                                  1 if card.is_long(r["input"]) else 0, r["response_id"]))
             self.db.commit()
         self.set_meta("price_card", card.fingerprint())
+        self.set_meta("price_as_of", card.as_of)
         return len(rows)
 
     def _reprice_if_prices_changed(self, card: pricing.RateCard) -> None:
@@ -284,7 +294,10 @@ class Store:
         that had no price then (or a price that has since changed) stays wrong until
         someone runs `codexwatch reprice`."""
         if self.meta("price_card") != card.fingerprint():
-            self.reprice(card)
+            # Two versions can share one history (a dashboard left open through an upgrade). The
+            # one with the older list must not undo the newer one's costs on every scan.
+            if (self.meta("price_as_of") or "") <= (card.as_of or ""):
+                self.reprice(card)
             return
         # Another copy of codexwatch on the same history (an older release started from PyPI, say)
         # can add rows it had no price for after this card was recorded.
@@ -292,6 +305,35 @@ class Store:
             if card.cost(r["model"], 1, 0, 0, 1) is not None:
                 self.reprice(card)
                 return
+
+    def _reread_if_parser_changed(self) -> bool:
+        """Read every log that still exists once more after the parser learned something.
+
+        Usage and turns are upserts, so reading a log again puts them right. Tool calls,
+        compactions and limit readings an older parser should not have stored would stay, so
+        those are cleared first, only for sessions whose log is there to fill them again. What
+        came from logs Codex has since deleted is kept.
+        """
+        if self.meta("parser") == parser.VERSION:
+            return False
+        here = [r for r in self.q("SELECT path, state FROM files") if os.path.exists(r["path"])]
+        sids = {(json.loads(r["state"] or "{}") or {}).get("sid") for r in here} - {None}
+        with self.lock:
+            for table in ("tools", "compactions", "limits"):
+                self.db.executemany(f"DELETE FROM {table} WHERE session_id=?", [(x,) for x in sids])
+            self.db.executemany("DELETE FROM files WHERE path=?", [(r["path"],) for r in here])
+            self.db.commit()
+        self.set_meta("parser", parser.VERSION)
+        return bool(here)
+
+    def _window_times(self) -> None:
+        """When each window was first and last read, from the readings that are left."""
+        of = ("FROM limits l WHERE l.limit_id=windows.limit_id AND l.window_minutes IS windows.window_minutes "
+              "AND l.win_reset=windows.resets_at")
+        with self.lock:
+            self.db.execute(f"UPDATE windows SET first_ts=(SELECT MIN(l.ts) {of}), last_ts=(SELECT MAX(l.ts) {of}) "
+                            f"WHERE EXISTS (SELECT 1 {of})")
+            self.db.commit()
 
     def forget_files(self) -> None:
         """Make the next scan re-read every log from the start."""

@@ -72,8 +72,9 @@ class Rollout:
     def raw(self, text: str) -> None:
         self.f.write(text)
 
-    def turn(self, ts: float, model: str, effort: str = "high", tier: str = "default") -> str:
-        tid = str(uuid.uuid4())
+    def turn(self, ts: float, model: str, effort: str = "high", tier: str = "default",
+             tid: str | None = None) -> str:
+        tid = tid or str(uuid.uuid4())
         self.line(ts, "event_msg", {"type": "task_started", "turn_id": tid, "started_at": int(ts)})
         self.line(ts, "event_msg", {"type": "thread_settings_applied", "thread_id": self.sid,
                                     "thread_settings": {"model": model, "service_tier": tier}})
@@ -153,7 +154,7 @@ def generate(home: str, days: int = 60, seed: int = 7, now: float | None = None)
                 out = rng.randint(800, 6000)
                 u = usage(ctx, cached, out, int(out * rng.uniform(0.2, 0.6)))
                 # Fast mode spends plan limits 2.5 times as fast as Standard.
-                plan_cost = (card.cost(model, ctx, cached, 0, out, None) or 0) * (2.5 if fast else 1.0)
+                plan_cost = (card.cost(model, ctx, cached, 0, out, None) or 0) * card.plan_factor("priority" if fast else None, model)
                 while t >= w["week_reset"]:
                     w["week_reset"] += 7 * 86400
                     w["week"] = 0.0

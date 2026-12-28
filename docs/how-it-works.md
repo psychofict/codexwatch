@@ -30,11 +30,21 @@ Everything else, including the long lines of tool output, reasoning and compacte
 The unit is the response, keyed by `response_id` from `token_usage_record`. This rules out the four ways Codex usage has been overcounted:
 
 1. **Repeated events.** Codex sometimes writes the same `token_count` event twice. Tokens are never taken from `token_count` when a `token_usage_record` exists. (`test_one_record_per_response_and_repeated_token_count_ignored`)
-2. **Forks.** A forked session's file starts with a copy of its parent's lines, response ids included. The copies hit the same keys and add nothing. (`test_fork_copy_and_second_machine_count_once`)
+2. **Forks.** A forked session's file can start with a copy of its parent's lines, response ids included, so the copies hit the same keys and add no tokens. (`test_fork_copy_and_second_machine_count_once`) Codex gives the copied lines the time of the copy, so what they say about when and where is not used either; see below.
 3. **Subagents.** A subagent's file carries its parent's `session_meta` as a second header. Only the first header names the session, so the subagent's own responses are filed under the subagent, marked as such, and its parent's are not repeated. (`test_subagent_and_copied_parent_header`)
 4. **The same logs twice.** Logs synced from another machine, or scanned again, hit the same keys. (`test_fork_copy_and_second_machine_count_once`)
 
-Logs written before `token_usage_record` existed have only running totals in `token_count`. For those, the usage of a request is the difference between successive totals, an unchanged total is a repeat rather than a request, and the row is keyed by the event's timestamp and total, which a copied line shares with its original. (`test_old_logs_with_running_totals_only`)
+Logs written before `token_usage_record` existed have only running totals in `token_count`. For those, the usage of a request is the difference between successive totals, an unchanged total is a repeat rather than a request, and the row is keyed by the event's timestamp and total, and a line known to be a copy adds no row. (`test_old_logs_with_running_totals_only`)
+
+### Telling a copied line from the session's own
+
+A turn id is a UUIDv7, which holds the moment the turn began, and so is a session id. A turn that began before the session it is read from was copied into it. On 107 real logs with 15,966 response records this agreed every time with the `thread_id` Codex writes in the record, for all 680 copies.
+
+- A copied response stays with the session that made it, at the time its own log gives. If that log is not there to read, the row carries the original session's id and the time its turn began. (`test_a_fork_leaves_its_parents_usage_where_and_when_it_was`, `test_the_order_the_logs_are_read_in_does_not_matter`)
+- Copied tool calls and compactions are not counted again.
+- A copied limit reading is dropped: under its new time it would pass for the newest one. (`test_a_copied_limit_reading_is_not_the_newest_one`)
+
+When a release changes how a log is read, the next scan reads every log that still exists once more and puts the history right. What came from logs Codex has since deleted is kept as it was. (`test_history_filled_by_an_older_release_is_put_right_once`)
 
 A scan reads only complete lines. A line Codex is still writing is left for the next scan, which resumes at that byte offset with a small saved state (the current model, effort, tier and the turn-to-model map), so a growing session is never re-read. (`test_partial_last_line_is_left_for_the_next_scan`)
 
@@ -55,7 +65,7 @@ Input includes cached and cache-written tokens, and output includes reasoning to
 - The Fast tier (`priority` in the logs) costs 2× for most models, with the exceptions OpenAI lists (1.8× for gpt-5-mini, 1.75× for o3 and gpt-4.1); Flex and Batch cost 0.5×.
 - A model with no price is unpriced. Its tokens are counted, its cost is left out of every dollar total, and every report says how many tokens that was. A model id is matched exactly, without a date suffix, or without a release-stage suffix such as `-preview`; it is never priced as a relative with a similar name. (`test_unknown_models_are_unpriced_not_free`, `test_lookup_handles_dates_providers_and_suffixes`)
 
-Each row also gets a plan cost, which weights the Standard cost by how fast its tier spends plan limits: 2.5× for Fast and 8× for Ultrafast, from OpenAI's Codex speed page. The quota report uses plan cost, because that is what moves the windows.
+Each row also gets a plan cost, which weights the Standard cost by how fast its tier spends plan limits: 2× for Fast and 6× for Ultrafast on GPT-6.2 and GPT-6.3, 2.5× and 8× on the models before them, from OpenAI's [speed multipliers](https://learn.chatgpt.com/docs/pricing#speed-multipliers). The quota report uses plan cost, because that is what moves the windows.
 
 ## Plan windows
 
