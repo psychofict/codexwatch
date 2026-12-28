@@ -1,11 +1,12 @@
 import json
 import os
+import shutil
 import stat
 import time
 
 import pytest
 
-from codexwatch import autohop, paths
+from codexwatch import autohop, hop, paths
 from codexwatch import store as store_mod
 from codexwatch.store import Store
 
@@ -131,9 +132,21 @@ def test_apply_calls_codexhop(world):
     s, calls = world
     d = autohop.run_once(s, apply=True, scan=False)
     assert d["applied"] and d["hop_ok"]
-    assert "use b --yes" in _calls(calls)
+    assert "use b" in _calls(calls)  # never --yes: that would cut off a running answer
     # Asked codexhop for fresh readings first, since the live account was past 80%.
     assert "usage --json" in _calls(calls)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="codexhop, and so autohop, runs on Linux and macOS only")
+def test_a_hop_reports_what_codexhop_said(world):
+    exe = shutil.which("codexhop")
+    with open(exe, "w") as f:
+        f.write("#!/bin/sh\necho 'switched to b (b@example.com, plus)'\necho 'new sessions start as it'\n"
+                "echo 'note: one session keeps its login' >&2\n")
+    assert hop.hop_to("b") == (True, "switched to b (b@example.com, plus)")
+    with open(exe, "w") as f:
+        f.write("#!/bin/sh\necho 'error: 1 codex chat(s) still have an answer running' >&2\nexit 1\n")
+    assert hop.hop_to("b") == (False, "1 codex chat(s) still have an answer running")
 
 
 def test_kill_switch(world):

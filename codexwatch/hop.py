@@ -235,16 +235,24 @@ def refresh(timeout: float = 90.0) -> tuple[bool, str]:
 
 
 def hop_to(name: str, timeout: float = 90.0) -> tuple[bool, str]:
-    """Switch the live login with `codexhop use NAME --yes`."""
+    """Switch the live login with `codexhop use NAME`.
+
+    Not with --yes: codexhop stops, with nothing changed, when the hop would cut off a
+    running answer or cost an account its login. The caller shows why, or tries again later.
+    """
     exe = shutil.which("codexhop")
     if not exe:
         return False, "codexhop is not installed"
     try:
-        proc = subprocess.run([exe, "use", name, "--yes"], capture_output=True, text=True, timeout=timeout)
+        proc = subprocess.run([exe, "use", name], stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                              timeout=timeout)
     except subprocess.TimeoutExpired:
         return False, "codexhop did not finish the hop in time"
-    out = (proc.stdout + proc.stderr).strip()
-    return proc.returncode == 0, out.splitlines()[-1] if out else f"exit {proc.returncode}"
+    if proc.returncode == 0:
+        said = proc.stdout.strip().splitlines()
+        return True, said[0] if said else f"hopped to {name}"
+    said = (proc.stderr or proc.stdout).strip().splitlines()
+    return False, said[-1].removeprefix("error: ") if said else f"codexhop exited with {proc.returncode}"
 
 
 def attribute_windows(store) -> int:

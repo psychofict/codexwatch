@@ -247,7 +247,7 @@
     try { const r = await post("api/refresh-accounts"); toast(r.ok ? "Every account read." : `codexhop: ${r.message}`); await load(true); } finally { b.disabled = false; }
   }
   async function hopTo(name) {
-    if (!confirm(`Hop the live Codex login to ${name}? New codex sessions start as ${name}; open ones keep their login until it renews.`)) return;
+    if (!confirm(`Hop the live Codex login to ${name}? Open codex windows and new ones carry on as ${name}. If a chat has an answer running, nothing changes.`)) return;
     const r = await post("api/hop", { name });
     toast(r.ok ? `Now on ${name}.` : `Hop failed: ${r.message}`);
     load(true);

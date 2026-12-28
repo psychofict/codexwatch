@@ -122,7 +122,7 @@ $ codexwatch autohop
 15:41:56  stay  work is at 31% of its 5-hour window and 29% weekly; below 92% / 97%, so stay
 ```
 
-With `--apply` it hops when the live account reaches 92% of its 5-hour window or 97% of its week, only to an account with at least 25% of its 5-hour window free, and at most once every 20 minutes. Every number can be changed in the `autohop` block of `config.json`. [`extras/systemd`](extras/systemd) runs it every 3 minutes, and creating a file called `autohop.off` in the codexwatch folder stops it.
+With `--apply` it hops when the live account reaches 92% of its 5-hour window or 97% of its week, only to an account with at least 25% of its 5-hour window free, and at most once every 20 minutes. While a chat has an answer running it waits and tries again on the next run (with codexhop 1.2). Every number can be changed in the `autohop` block of `config.json`. [`extras/systemd`](extras/systemd) runs it every 3 minutes, and creating a file called `autohop.off` in the codexwatch folder stops it.
 
 ## Budgets
 

@@ -25,7 +25,9 @@ Every number is a default you can change in the
      change of codexhop's `active` file, so a hop you made by hand counts too.
      A live account at its limit is the exception: every request is failing,
      so waiting protects nothing.
-  5. While the file `autohop.off` exists in the codexwatch folder, do nothing.
+  5. While a chat has an answer running, codexhop 1.2 leaves the login alone, and
+     the next run tries again.
+  6. While the file `autohop.off` exists in the codexwatch folder, do nothing.
 
 Only the accounts in `accounts` may be chosen (all saved accounts when it is
 not set). Every decision is appended to autohop.log as one JSON line.

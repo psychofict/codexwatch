@@ -359,17 +359,18 @@ class Tray:
         if not target or self.busy:
             return
         if not self._confirm(f"Hop Codex to {target}?",
-                             "New codex sessions will start as this account. Sessions already open keep "
-                             "their login until it next renews."):
+                             "Open codex windows and new ones carry on as this account. If a chat has an "
+                             "answer running, nothing changes and you can hop when it has finished."):
             return
-        self._run_bg(lambda: __import__("codexwatch.hop", fromlist=["hop_to"]).hop_to(target))
+        self._run_bg(lambda: __import__("codexwatch.hop", fromlist=["hop_to"]).hop_to(target),
+                     failed=f"Codex did not hop to {target}")
 
     def _on_read_all(self, *_):
         if self.busy:
             return
         self._run_bg(lambda: __import__("codexwatch.hop", fromlist=["refresh"]).refresh())
 
-    def _run_bg(self, fn):
+    def _run_bg(self, fn, failed: str | None = None):
         self.busy = True
         if self.state:
             self.apply(self.state)
@@ -379,6 +380,9 @@ class Tray:
                 ok, msg = fn()
                 if not ok:
                     print(f"codexwatch tray: {msg}", file=sys.stderr)
+                    if failed:
+                        from . import notify
+                        notify.send(failed, msg)
             finally:
                 self.busy = False
                 self.wake.set()

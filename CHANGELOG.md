@@ -9,6 +9,7 @@
 - Plan limits are weighed at each model's own speed rate: 2 times Standard for Fast and 6 times for Ultrafast on GPT-6.2 and GPT-6.3, where 2.5 and 8 were used for every model.
 - A dashboard or tray left running through an upgrade starts itself again on the new version, and an open page reloads (Linux and macOS). Before, the shortcut kept opening the old one until the computer restarted. A dashboard of 1.0.3 or earlier cannot do this: stop it once, or the new one opens on the next port.
 - The dashboard shortcut no longer opens the demo, or another person's dashboard on the same computer.
+- `autohop`, the tray and the dashboard no longer force a hop through. With codexhop 1.2, a hop while an answer is running changes nothing and says why, and `autohop` tries again on its next run.
 - When two versions share one history, the one with the older price list leaves the newer one's costs alone.
 
 ## 1.0.3
