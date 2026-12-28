@@ -166,3 +166,10 @@ def test_on_a_chatgpt_account_nothing_changes(env):
           "headline": {"short": {"pct": 99.0, "label": "5h", "resets_at": None}, "long": None, "read_at": None}}
     assert tray.menu_text(st)["label"] == "99%"
     assert bar.line(st) == "5h 99% · $4.20 today"
+
+
+def test_a_bedrock_provider_shows_its_region(env):
+    profile(env, "bedrock", 'model_provider = "amazon-bedrock"\nmodel = "openai.gpt-6.3-astra"\n\n'
+                            '[model_providers.amazon-bedrock.aws]\nregion = "us-east-1"\n')
+    assert hop.providers() == [{"name": "bedrock", "provider": "amazon-bedrock", "model": "openai.gpt-6.3-astra",
+                                "host": "us-east-1"}]

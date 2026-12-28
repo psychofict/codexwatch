@@ -23,6 +23,10 @@
     "priority": 2.5,
     "ultrafast": 8.0
   },
+  "bedrock": {
+    "_about": "Amazon Bedrock's price beside OpenAI's own, read from the AWS price list for us-east-1 and ap-northeast-2 on 2026-12-28. A global. profile costs the same; a model called in its region (openai.) or its geography (us.openai.) costs this many times more.",
+    "regional": 1.1
+  },
   "models": {
     "gpt-6.3-astra":      {"input": 8.0,  "cached": 0.4,   "cache_write": 10.0, "output": 40.0,
                            "long": {"input": 16.0, "cached": 0.8, "cache_write": 20.0, "output": 60.0}, "source": "pricing",

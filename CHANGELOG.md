@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.0
+
+- Codex on Amazon Bedrock is priced. Bedrock names a model `openai.gpt-6.3-astra`, `us.openai.gpt-6.3-astra` or `global.openai.gpt-6.3-astra`, and codexwatch showed all three as unpriced. A `global.` profile costs the same as OpenAI; the other two cost 10% more, as in AWS's price list. Past Bedrock usage is costed on the next scan.
+- `codexwatch providers` shows usage per provider (OpenAI, Azure, Amazon Bedrock), every report takes `--provider`, and the dashboard lists the split under "How it ran" when you use more than OpenAI.
+- A budget can cover one provider: `codexwatch budget add --usd 60 --every day --scope provider:amazon-bedrock`.
+- A chat continued from another one no longer counts the old chat's whole running total as one response of its own. Codex can open such a chat with that total before its first answer, which showed as a single prompt of tens of millions of tokens. The first scan after the upgrade also removes copies of a parent's usage that releases before 1.0.4 stored and 1.0.4 left in place.
+- A codexhop provider on Bedrock shows its AWS region where other providers show their host.
+
 ## 1.0.4
 
 - A forked session no longer takes over its parent's usage. Codex copies the parent's history into the fork under the time of the copy, and codexwatch filed those responses under the fork, at that time: the tokens were still counted once, but could move to another session, project, provider and day. Each response now stays with the session that made it.

@@ -10,6 +10,7 @@
   let state = null;
   let timer = null;
 
+  const PROVIDERS = { openai: "OpenAI", azure: "Azure", "amazon-bedrock": "Amazon Bedrock", "amazon-bedrock-runtime": "Amazon Bedrock" };
   const PERIODS = ["today", "7d", "30d", "month", "all"];
   try { const p = localStorage.getItem("codexwatch-period"); if (PERIODS.includes(p)) period = p; } catch (e) {}
   { const q = new URLSearchParams(location.search).get("period"); if (PERIODS.includes(q)) period = q; }
@@ -457,14 +458,15 @@
         h("div", { class: "rise" }, h("div", { class: "label", style: "margin-bottom:12px" }, "Tool calls"),
           tools.length ? kv(tools, (r) => [r.name, int(r.calls)]) : h("p", { class: "muted" }, "No tool calls in this period.")),
         h("div", { class: "rise" }, h("div", { class: "label", style: "margin-bottom:12px" }, "How it ran"),
-          kv([...b.client.map((r) => ["Surface: " + r.key, dollars(r)]), ...b.tier.map((r) => ["Tier: " + (r.key === "priority" ? "fast" : r.key), dollars(r)]),
+          kv([...(b.provider || []).filter((r, i, all) => all.length > 1 || r.key !== "openai").map((r) => ["Provider: " + (PROVIDERS[r.key] || r.key), dollars(r)]),
+            ...b.client.map((r) => ["Surface: " + r.key, dollars(r)]), ...b.tier.map((r) => ["Tier: " + (r.key === "priority" ? "fast" : r.key), dollars(r)]),
             ...b.agent.map((r) => [r.key === "subagent" ? "Subagents" : "Main sessions", dollars(r)]),
             ...lat.map((r) => [`Median turn, ${r.model}`, dur(r.median_s)])], (x) => x)))));
   }
 
   function footer(st) {
     return h("footer", null, h("div", { class: "wrap" },
-      h("p", null, "Dollar figures are API-equivalent estimates at OpenAI's published prices; ChatGPT plans bill a flat fee. Plan readings come from your Codex logs. codexwatch reads no login and sends nothing anywhere."),
+      h("p", null, "Dollar figures are API-equivalent estimates at OpenAI's published prices, or Amazon's for Bedrock; ChatGPT plans bill a flat fee. Plan readings come from your Codex logs. codexwatch reads no login and sends nothing anywhere."),
       h("p", null, `codexwatch ${st.meta.version} · ${st.meta.sources} source${st.meta.sources === 1 ? "" : "s"} · scanned ${ago(st.meta.last_scan)}`)));
   }
 

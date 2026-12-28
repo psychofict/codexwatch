@@ -34,7 +34,7 @@ from . import paths
 MATCH_S = 120  # reset times this close are the same window
 PROFILE_SUFFIX = ".config.toml"
 _NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
-_KEYLINE = re.compile(r"^(model_provider|model|base_url)\s*=\s*([\"'])(.*?)\2\s*(#.*)?$")
+_KEYLINE = re.compile(r"^(model_provider|model|base_url|region)\s*=\s*([\"'])(.*?)\2\s*(#.*)?$")
 
 
 def store_dir() -> str:
@@ -80,7 +80,7 @@ def _host(url: str) -> str | None:
 
 
 def _profile_values(path: str) -> dict:
-    """model_provider, model and the host of the first base_url in a Codex profile.
+    """model_provider, model and where it runs: the host of the first base_url, or Bedrock's region.
 
     Read line by line so Python 3.9 needs no TOML reader. A profile names the
     variable a key lives in and never holds the key, and only the host of a URL
@@ -104,6 +104,8 @@ def _profile_values(path: str) -> dict:
         key, val = m.group(1), m.group(3)
         if key == "base_url":
             out["host"] = out["host"] or _host(val)
+        elif key == "region":
+            out["host"] = out["host"] or val
         elif top:
             out[key] = val
     return out

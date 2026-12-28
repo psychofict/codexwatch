@@ -145,3 +145,28 @@ def test_published_plan_prices():
     c = card()
     assert c.plans["pro"]["usd"] == 200 and c.plans["prolite"]["usd"] == 100 and c.plans["plus"]["usd"] == 20
     assert c.plans["enterprise"]["usd"] is None
+
+
+def test_bedrock_ids_use_openai_prices_and_the_regional_rate():
+    c = card()
+    use = (200_000, 120_000, 20_000, 10_000)
+    direct = c.cost("gpt-6.3-astra", *use)
+    assert abs(c.cost("global.openai.gpt-6.3-astra", *use) - direct) < 1e-9
+    for model in ("openai.gpt-6.3-astra", "us.openai.gpt-6.3-astra", "OpenAI.GPT-6.3-astra"):
+        assert abs(c.cost(model, *use) - 1.1 * direct) < 1e-9, model
+    # AWS lists 8.8 in, 0.44 cached, 11 written and 44 out per million for Astra in us-east-1, and 17.6 for a long prompt.
+    assert abs(c.cost("openai.gpt-6.3-astra", 100_000, 0, 0, 0) - 0.88) < 1e-9
+    assert abs(c.cost("openai.gpt-6.3-astra", 300_000, 0, 0, 0) - 300_000 * 17.6 / 1e6) < 1e-9
+
+
+def test_a_bedrock_model_without_a_price_stays_unpriced():
+    c = card()
+    assert c.cost("openai.gpt-9-mystery", 1000, 0, 0, 10) is None
+    assert c.cost("anthropic.claude-sonnet-5-6", 1000, 0, 0, 10) is None
+    assert c.cost("not.openai.really.gpt-6-sol", 1000, 0, 0, 10) is None
+    assert c.region_factor("openai/gpt-6-sol") == 1.0 and c.region_factor(None) == 1.0
+
+
+def test_the_fingerprint_follows_the_regional_rate():
+    doc = {**BUNDLED, "bedrock": {"regional": 1.2}}
+    assert RateCard(doc).fingerprint() != card().fingerprint()

@@ -83,6 +83,16 @@ def _from_litellm(doc: dict) -> dict:
     return out
 
 
+def _bedrock(model: str) -> tuple[str | None, str]:
+    """(where it runs, OpenAI's own id) of a model id. Bedrock writes gpt-6-sol as openai.gpt-6-sol (the region
+    called), us.openai.gpt-6-sol (that geography) or global.openai.gpt-6-sol. Any other id has no place."""
+    m = model.lower().split("/", 1)[-1]
+    head, sep, name = m.partition("openai.")
+    if not sep or not re.fullmatch(r"(?:[a-z]+\.)?", head):
+        return None, m
+    return head[:-1] or "region", name
+
+
 class RateCard:
     def __init__(self, bundled: dict, litellm: dict | None = None, override: dict | None = None):
         self.as_of = bundled.get("as_of")
@@ -93,6 +103,7 @@ class RateCard:
         self.unpriced = dict(bundled.get("unpriced") or {})
         self.plans = {k: v for k, v in (bundled.get("plans") or {}).items()
                       if not k.startswith("_") and isinstance(v, dict)}
+        self.bedrock_regional = float((bundled.get("bedrock") or {}).get("regional") or 1.0)
         self.models: dict[str, dict] = {}
         for layer in (_from_litellm(litellm or {}), bundled.get("models") or {},
                       (override or {}).get("models") or {}):
@@ -111,7 +122,7 @@ class RateCard:
         """
         if self._fingerprint is None:
             doc = json.dumps({"models": self.models, "tiers": self.tiers, "threshold": self.threshold,
-                              "plan_weight": self.plan_weight, "unpriced": sorted(self.unpriced)},
+                              "plan_weight": self.plan_weight, "bedrock": self.bedrock_regional, "unpriced": sorted(self.unpriced)},
                              sort_keys=True, default=str)
             self._fingerprint = hashlib.sha256(doc.encode("utf-8")).hexdigest()[:16]
         return self._fingerprint
@@ -120,7 +131,7 @@ class RateCard:
         """The price row for a model id, trying a date-less and a prefix match."""
         if not model:
             return None
-        m = model.lower().split("/", 1)[-1]
+        m = _bedrock(model)[1]
         bare = _DATE_SUFFIX.sub("", m)
         if m in self.unpriced or bare in self.unpriced:
             return None
@@ -135,6 +146,11 @@ class RateCard:
         if tail in _STAGES and head in self.models:
             return self.models[head]
         return None
+
+    def region_factor(self, model: str | None) -> float:
+        """Amazon Bedrock charges OpenAI's own price through a `global.` profile and more to stay in one region."""
+        place = _bedrock(model or "")[0]
+        return self.bedrock_regional if place not in (None, "global") else 1.0
 
     def tier_factor(self, row: dict, tier: str | None) -> float | None:
         t = (tier or "default").lower()
@@ -161,7 +177,7 @@ class RateCard:
         r_cached = float(rates.get("cached") if rates.get("cached") is not None else r_in)
         r_write = float(rates.get("cache_write") if rates.get("cache_write") is not None else r_in)
         usd = (fresh * r_in + cached * r_cached + cache_write * r_write + output * float(rates["output"])) / 1e6
-        return usd * factor
+        return usd * factor * self.region_factor(model)
 
     def plan_factor(self, tier: str | None, model: str | None = None) -> float:
         """How many times faster than Standard this tier spends plan limits on this model."""

@@ -3,7 +3,7 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from codexwatch import budgets, cli
+from codexwatch import budgets, cli, reports
 from codexwatch import store as store_mod
 from codexwatch.store import Store
 
@@ -124,3 +124,23 @@ def test_cli_add_list_check(env, capsys):
     assert '"over": false' in capsys.readouterr().out
     assert cli.main(["budget", "add", "--usd", "5", "--tokens", "3"]) == 2
     assert cli.main(["budget", "rm", "--id", "1"]) == 0
+
+
+def test_a_budget_and_the_reports_can_cover_one_provider(s):
+    now = time.time()
+    put(s, "r1", now, 2.0, 100)
+    with s.lock:
+        s.db.execute("INSERT INTO sessions(session_id, provider) VALUES('s1', 'amazon-bedrock')")
+        s.db.execute("INSERT INTO sessions(session_id, provider) VALUES('s2', NULL)")
+        for rid, sid, cost in (("r2", "s2", 5.0), ("r3", "gone", 7.0)):  # no provider, and no session on record
+            s.db.execute("INSERT INTO usage(response_id, ts, session_id, total, input, output, cost, plan_cost) "
+                         "VALUES(?,?,?,10,10,0,?,?)", (rid, now, sid, cost, cost))
+        s.db.commit()
+    by = {r["key"]: r["cost"] for r in reports.group(s, "provider")}
+    assert by == {"amazon-bedrock": 2.0, "openai": 12.0}
+    assert reports.totals(s, reports.Filter(provider="amazon-*"))["cost"] == 2.0
+    assert reports.totals(s, reports.Filter(provider="openai"))["cost"] == 12.0
+    assert len(reports.sessions(s, reports.Filter(provider="amazon-bedrock"))) == 1
+    budgets.add(s, None, "usd", 2, "day", "provider:amazon-bedrock")
+    (b,) = budgets.status(s, now)
+    assert b["used"] == 2.0 and b["over"]

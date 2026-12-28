@@ -26,6 +26,7 @@ GROUPS = {
     "tier": "COALESCE(tier, 'default')",
     "effort": "COALESCE(effort, '-')",
     "machine": "COALESCE(machine, '-')",
+    "provider": "COALESCE((SELECT s.provider FROM sessions s WHERE s.session_id = usage.session_id), 'openai')",
     "agent": "CASE WHEN subagent=1 THEN 'subagent' ELSE 'main' END",
 }
 
@@ -46,6 +47,7 @@ class Filter:
     machine: str | None = None
     account: str | None = None
     session: str | None = None
+    provider: str | None = None  # Codex's id for who answered: openai, azure, amazon-bedrock
     plan_only: bool = False  # leave out sessions another provider billed: what a plan returned
     extra: list = field(default_factory=list)
 
@@ -71,6 +73,10 @@ class Filter:
                 f"{a}response_id IN (SELECT l.response_id FROM limits l JOIN windows w ON w.limit_id=l.limit_id "
                 "AND w.window_minutes=l.window_minutes AND w.resets_at=l.win_reset WHERE w.account LIKE ?)")
             args.append(self.account)
+        if self.provider:
+            # As in PLAN_ONLY, a response whose session is not on record counts as OpenAI's.
+            parts.append(f"COALESCE((SELECT provider FROM sessions WHERE session_id = {a or 'usage.'}session_id), 'openai') LIKE ?")
+            args.append(self.provider.replace("*", "%"))
         if self.plan_only:
             parts.append(PLAN_ONLY.format(a=a))
         return (" WHERE " + " AND ".join(parts)) if parts else "", args

@@ -42,7 +42,7 @@ def dashboard_state(store, period: str = "30d", scan: bool = True) -> dict:
     st["period"] = {"key": period, "label": label, "since": since, "until": until,
                     **reports.totals(store, f)}
     st["breakdown"] = {by: reports.group(store, by, f, limit=10)
-                       for by in ("model", "project", "client", "tier", "effort", "machine", "agent")}
+                       for by in ("model", "project", "client", "tier", "effort", "machine", "agent", "provider")}
     st["sessions"] = reports.sessions(store, f, limit=14)
     st["tools"] = reports.tools(store, f, limit=12)
     st["latency"] = reports.latency(store, f)

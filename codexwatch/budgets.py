@@ -3,7 +3,7 @@
 A budget is a limit and a period. Dollar and token budgets add up the
 API-equivalent usage in the history database over the current local
 calendar period (today, this week from Monday, this month), optionally for
-one project or one model. A percent budget watches the plan's own 5-hour or
+one project, one model or one provider. A percent budget watches the plan's own 5-hour or
 weekly window, read from the logs, because that is the limit that actually
 stops Codex on a ChatGPT plan.
 
@@ -40,12 +40,12 @@ def period_start(period: str, now: float | None = None) -> float:
 
 
 def parse_scope(scope: str | None) -> tuple[str | None, str | None]:
-    """("project", NAME), ("model", ID) or (None, None) for everything."""
+    """("project", NAME), ("model", ID), ("provider", ID) or (None, None) for everything."""
     if not scope:
         return None, None
     kind, sep, value = scope.partition(":")
-    if not sep or kind not in ("project", "model") or not value:
-        raise ValueError(f"scope must be project:NAME or model:ID, not '{scope}'")
+    if not sep or kind not in ("project", "model", "provider") or not value:
+        raise ValueError(f"scope must be project:NAME, model:ID or provider:ID, not '{scope}'")
     return kind, value
 
 
@@ -131,7 +131,8 @@ def status(store, now: float | None = None) -> list[dict]:
             except ValueError:
                 continue  # a row written by hand with a bad period or scope is skipped, not fatal
             f = reports.Filter(since=since, project=value if what == "project" else None,
-                               model=value if what == "model" else None)
+                               model=value if what == "model" else None,
+                               provider=value if what == "provider" else None)
             t = reports.totals(store, f)
             used = float(t["cost"] if kind == "usd" else t["total"])
             if period == "day":

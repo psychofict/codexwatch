@@ -145,3 +145,44 @@ def test_a_copy_without_v7_ids_is_read_as_before(env):
     s.scan()
     assert rows(s)["x"]["session_id"] == "plain"
     assert s.one("SELECT COUNT(*) n FROM tools")["n"] == 1
+
+
+def total_only(r, ts, total, last):
+    """A running total with no per-response record beside it."""
+    r.line(ts, "event_msg", {"type": "token_count", "info": {
+        "total_token_usage": usage(*total), "last_token_usage": usage(*last)}, "rate_limits": None})
+
+
+def test_a_fork_that_starts_from_its_parents_total_counts_only_its_own(env):
+    r = Rollout(str(env), NOW - 600, sid=v7(NOW - 600), forked_from=v7(T0))
+    turn = r.turn(NOW - 590, "gpt-6-astra", tid=v7(NOW - 590))
+    total_only(r, NOW - 589, (39_000_000, 38_000_000, 79_000), (200_000, 190_000, 500))
+    r.response(NOW - 588, turn, usage(210_000, 200_000, 300), rl(3, NOW + 9000), rid="own")
+    r.close()
+    old = Rollout(str(env), NOW - 500, sid=v7(NOW - 500), forked_from=v7(T0))  # a Codex that writes no records
+    old.turn(NOW - 490, "gpt-6-astra", tid=v7(NOW - 490))
+    total_only(old, NOW - 489, (5_000_000, 0, 1000), (100_000, 0, 100))
+    total_only(old, NOW - 488, (5_050_000, 0, 1200), (50_000, 0, 200))
+    old.close()
+    s = Store()
+    s.scan()
+    assert sorted(x["input"] for x in rows(s).values()) == [50_000, 210_000]
+
+
+def test_copied_totals_left_by_an_older_release_are_cleared(env):
+    p = chat(env, T0, 40)
+    f = fork(env, p, NOW - 600, own=2)
+    s = Store()
+    s.scan()
+    put = "INSERT INTO usage(response_id,ts,session_id,input,total,cost,how) VALUES(?,?,?,?,?,1,'totals')"
+    made = s.one("SELECT started FROM sessions WHERE session_id=?", (f.sid,))["started"]
+    s.db.execute(put, ("fb:a", made + 1, f.sid, 60_000, 60_000))  # the log is here
+    for sid, parent in (("gone-fork", p.sid), ("gone-chat", None)):  # the log is not
+        s.db.execute("INSERT INTO sessions(session_id,started,forked_from) VALUES(?,?,?)", (sid, T0, parent))
+        for rid, ts, size in (("copy", T0 + 1, 60_000), ("total", T0 + 40, 39_000_000), ("own", T0 + 80, 70_000)):
+            s.db.execute(put, (f"{sid}:{rid}", ts, sid, size, size))
+    s.db.execute("DELETE FROM meta WHERE key='parser'")
+    s.db.commit()
+    s.scan()
+    left = {k for k, r in rows(s).items() if r["how"] == "totals"}
+    assert left == {"gone-fork:own", "gone-chat:copy", "gone-chat:total", "gone-chat:own"}

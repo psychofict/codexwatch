@@ -52,7 +52,7 @@ WANTED_EVENTS = {"token_count", "task_started", "task_complete", "turn_aborted",
 TURN_MEMORY = 256
 # Raised when the same log would now be read differently. The store then reads
 # every log that still exists once more (see Store._reread_if_parser_changed).
-VERSION = 2
+VERSION = 3
 
 
 def parse_ts(value) -> float | None:
@@ -354,9 +354,14 @@ def _line(line: bytes, offset: int, st: dict, out: Batch) -> None:
             # Older Codex: no per-response record, only running totals.
             total = _tokens(info.get("total_token_usage"))
             prev = st.get("fb_total")
-            if prev is None or total["total"] != prev.get("total"):
+            last = _tokens(info.get("last_token_usage"))
+            if prev is None and st.get("owner") and total["total"] > last["total"]:
+                # A fork that did not copy its parent's readings starts from the parent's running
+                # total. That is where to count from, not a response of its own.
+                st["fb_total"] = total
+            elif prev is None or total["total"] != prev.get("total"):
                 if prev is None or total["total"] < prev.get("total", 0):
-                    delta = _tokens(info.get("last_token_usage")) if prev else total
+                    delta = last if prev else total
                 else:
                     delta = {k: max(0, total[k] - prev.get(k, 0)) for k in total}
                 st["fb_total"] = total

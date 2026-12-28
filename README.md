@@ -148,13 +148,13 @@ Responses that appear in both places are counted once, by their response id.
 
 ## Commands
 
-Every report takes `-p/--period` (`today`, `7d`, `30d`, `week`, `month`, `year`, `all`, `2026-10`, `2026-10-31`), `--since` and `--until`, filters (`--project`, `--model`, `--client`, `--machine`, `--account`) and `--json`.
+Every report takes `-p/--period` (`today`, `7d`, `30d`, `week`, `month`, `year`, `all`, `2026-10`, `2026-10-31`), `--since` and `--until`, filters (`--project`, `--model`, `--client`, `--machine`, `--account`, `--provider`) and `--json`.
 
 | Command | What it shows |
 |---|---|
 | `codexwatch` | Plan limits, totals for today, 7 days, this month and all time, a 30-day strip, top models and projects |
 | `daily`, `weekly`, `monthly` | Tokens (input, cached, output, reasoning) and API value per period; `--csv` |
-| `projects`, `models`, `clients`, `machines`, `tiers`, `efforts`, `agents` | The same, grouped another way |
+| `projects`, `models`, `clients`, `machines`, `tiers`, `efforts`, `agents`, `providers` | The same, grouped another way; `providers` splits OpenAI, Azure and Amazon Bedrock |
 | `sessions` | Recent sessions with title, model, turns, tokens, value and compactions; subagents under their parent |
 | `tools` | Which tools Codex called and how often |
 | `latency` | Median and 90th-percentile turn time and time to first token, per model |
@@ -193,7 +193,7 @@ The bundled list covers the models Codex has used, from gpt-5 and o3 to gpt-6.3-
 {"models": {"gpt-6-astra": {"input": 10.0, "cached": 1.0, "cache_write": 12.5, "output": 50.0}}}
 ```
 
-Prices are USD per million tokens. `codexwatch prices update` downloads LiteLLM's list to fill gaps; your own file still wins. Your history is re-costed on the next scan whenever a price changes; `codexwatch reprice` does it on demand. A model with no published price reads "unpriced" in every view, never $0.00. For a deployment under another name (an Azure deployment called `gpt-6.2-astra-dz`, say), add a row with the same prices under that name.
+Prices are USD per million tokens. A model on Amazon Bedrock is priced from the same list: a `global.` profile costs what OpenAI charges, and a model called in its region (`openai.gpt-6.3-astra`) or its geography (`us.openai.gpt-6.3-astra`) costs 10% more, as in AWS's own price list. `codexwatch prices update` downloads LiteLLM's list to fill gaps; your own file still wins. Your history is re-costed on the next scan whenever a price changes; `codexwatch reprice` does it on demand. A model with no published price reads "unpriced" in every view, never $0.00. For a deployment under another name (an Azure deployment called `gpt-6.2-astra-dz`, say), add a row with the same prices under that name.
 
 ## Privacy
 

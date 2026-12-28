@@ -311,8 +311,9 @@ class Store:
 
         Usage and turns are upserts, so reading a log again puts them right. Tool calls,
         compactions and limit readings an older parser should not have stored would stay, so
-        those are cleared first, only for sessions whose log is there to fill them again. What
-        came from logs Codex has since deleted is kept.
+        those are cleared first, only for sessions whose log is there to fill them again. So are
+        responses worked out from running totals, whose ids are ours and not the server's. What
+        came from logs Codex has since deleted is kept, except a fork's copy of its parent's usage.
         """
         if self.meta("parser") == parser.VERSION:
             return False
@@ -321,6 +322,13 @@ class Store:
         with self.lock:
             for table in ("tools", "compactions", "limits"):
                 self.db.executemany(f"DELETE FROM {table} WHERE session_id=?", [(x,) for x in sids])
+            self.db.executemany("DELETE FROM usage WHERE how='totals' AND session_id=?", [(x,) for x in sids])
+            # In a fork whose log is gone: readings stamped when it was made are the parent's, and a
+            # "response" larger than any model's window is the parent's running total.
+            self.db.execute(
+                "DELETE FROM usage WHERE how='totals' AND EXISTS (SELECT 1 FROM sessions s "
+                "WHERE s.session_id=usage.session_id AND s.forked_from IS NOT NULL "
+                "AND (ABS(usage.ts - s.started) < 5 OR usage.input > 1100000))")
             self.db.executemany("DELETE FROM files WHERE path=?", [(r["path"],) for r in here])
             self.db.commit()
         self.set_meta("parser", parser.VERSION)

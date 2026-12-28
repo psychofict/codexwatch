@@ -27,7 +27,8 @@ def _filter(a) -> reports.Filter:
         until = periods.parse_date(a.until, end=True)
     return reports.Filter(since=since, until=until, project=getattr(a, "project", None),
                           model=getattr(a, "model", None), client=getattr(a, "client", None),
-                          machine=getattr(a, "machine", None), account=getattr(a, "account", None))
+                          machine=getattr(a, "machine", None), account=getattr(a, "account", None),
+                          provider=getattr(a, "provider", None))
 
 
 def _label(a) -> str:
@@ -167,7 +168,7 @@ def _print_limits(cur: list[dict], accts: list[dict], compact: bool = False) -> 
 def cmd_report(a) -> int:
     by = {"daily": "day", "weekly": "week", "monthly": "month", "projects": "project", "models": "model",
           "clients": "client", "machines": "machine", "hours": "hour", "tiers": "tier", "efforts": "effort",
-          "agents": "agent"}[a.cmd]
+          "agents": "agent", "providers": "provider"}[a.cmd]
     s = _store(a)
     f = _filter(a)
     rows = reports.group(s, by, f, limit=getattr(a, "limit", None))
@@ -511,6 +512,7 @@ def _filter_flags(unset=False) -> argparse.ArgumentParser:
     f.add_argument("--client", help="cli, exec, ide, desktop, cloud", **d)
     f.add_argument("--machine", help="a machine added with `sources add`", **d)
     f.add_argument("--account", help="a codexhop account", **d)
+    f.add_argument("--provider", help="openai, azure, amazon-bedrock; * matches anything", **d)
     return f
 
 
@@ -532,6 +534,7 @@ def build_parser() -> argparse.ArgumentParser:
                     ("clients", "usage per Codex surface: cli, exec, ide, desktop"),
                     ("machines", "usage per machine"), ("tiers", "usage per service tier (fast mode is priority)"),
                     ("efforts", "usage per reasoning effort"), ("agents", "main sessions against subagents"),
+                    ("providers", "usage per provider: OpenAI, Azure, Amazon Bedrock"),
                     ("hours", "a weekday by hour heat map")):
         sp = add(name, cmd_report, h)
         sp.add_argument("--csv", action="store_true", help="print CSV")
@@ -587,7 +590,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--pct", type=float, help="a plan window level, with --window")
     sp.add_argument("--window", choices=["5h", "week"], default="5h")
     sp.add_argument("--every", dest="every", choices=["day", "week", "month"], default="month")
-    sp.add_argument("--scope", help="project:NAME or model:ID")
+    sp.add_argument("--scope", help="project:NAME, model:ID or provider:ID")
     sp.add_argument("--notify-pct", type=float, default=80)
     sp.add_argument("--id", type=int)
     sp = add("autohop", _lazy("autohop", "cmd_autohop"),
